@@ -1,0 +1,10 @@
+const { chromium } = require('playwright');
+(async()=>{ const b=await chromium.launch(); const ctx=await b.newContext({viewport:{width:1280,height:900}});
+ await ctx.addInitScript(()=>{ for(const n of ['localStorage','sessionStorage']) Object.defineProperty(window,n,{get(){throw new Error('blocked')}}); window.confirm=()=>false; });
+ const pg=await ctx.newPage(); const errs=[]; pg.on('pageerror',e=>errs.push(e.message)); await pg.goto(require('url').pathToFileURL(require('path').join(__dirname,'..','Prospecting_Portal.html')).href);
+ const rows=await pg.locator('.row').count();
+ await pg.click('.row >> nth=0'); await pg.click('[data-claim]'); await pg.waitForSelector('[data-release]');
+ await pg.click('[data-log]'); await pg.click('label.tile:has(input[value=no_answer])'); await pg.click('#saveLog'); await pg.waitForSelector('.saved');
+ await pg.click('#demoEmpty'); const armed=await pg.textContent('#demoEmpty'); await pg.click('#demoEmpty'); await pg.waitForTimeout(300);
+ console.log(JSON.stringify({rows, saved:true, armed, afterClear:await pg.isVisible('h1:text("Upload the batch")'), logoImg:await pg.locator('img').count(), title:await pg.title(), errs}));
+ await pg.screenshot({path:require('path').join(__dirname,'out','u-hoy.png')}); await b.close(); })();

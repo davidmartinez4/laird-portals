@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Team prospecting portal</title>
+<meta name="claude:search" content="A demo prospecting portal for a sales team: load a daily batch of 10 contacts, claim one, log calls and emails with one-tap outcomes, and see team activity by day. White cards on a light background with green accents, an EN / ES switch, and fictitious sample data. Similar to a lightweight sales call log or CRM worklist.">
+<!--
+  ============================================================================
+  TEAM PROSPECTING PORTAL — standalone prototype (DEMO, fictitious data)
+  ----------------------------------------------------------------------------
+  - All included data is FICTITIOUS ("DEMO" companies, 555-01xx phone
+    numbers reserved for fiction, @example.com emails).
+  - In the demo, data lives in this browser's localStorage. Two tabs in the
+    same browser stay in sync, to simulate the team.
+  - The `Store` layer (below) is the only code that touches data. For the
+    shared version it is replaced by calls to a server (see the "Shared
+    version" view inside the portal). Never put real data, keys or
+    credentials here.
+  ============================================================================
+-->
+<style>
+:root{
+  --bg:#F4F6F5; --bg-2:#E8EEEA; --surface:#FFFFFF;
+  --navy:#1F2937; --navy-2:#374151; --ink:#262626; --ink-soft:#4E4E4E;
+  --green:#048149; --green-dark:#036633; --green-deep:#024D27;
+  --teal:#048149; --teal-dark:#036633; --teal-tint:#E6F2EC;
+  --line:#DCE3DF; --line-strong:#A8B5AE;
+  --err:#B42318; --err-tint:#FDECEA; --warn:#8A5A00; --warn-tint:#FFF6DD; --ok:#036633; --ok-tint:#E6F2EC;
+  --radius:12px; --radius-sm:8px;
+  --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 14px rgba(0,0,0,.06);
+  --focus:0 0 0 3px #fff,0 0 0 6px #048149;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+a{color:var(--teal-dark)}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:none;box-shadow:var(--focus);border-radius:6px}
+[hidden]{display:none!important}
+.sr-only{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+.skip{position:absolute;left:8px;top:-60px;background:var(--navy);color:#fff;padding:10px 14px;border-radius:8px;z-index:50}
+.skip:focus{top:8px}
+
+/* header */
+.top{background:#fff;color:var(--ink);border-bottom:4px solid var(--green);box-shadow:0 1px 0 rgba(0,0,0,.04);position:sticky;top:0;z-index:20}
+.top-in{max-width:1280px;margin:0 auto;padding:8px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px}
+.brand-mark{width:36px;height:36px;border-radius:10px;background:var(--green);display:grid;place-items:center;flex:none}
+.brand-name{font-weight:800;color:var(--ink);line-height:1.1;font-size:1.05rem}
+.brand-name small{display:block;font-weight:600;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--green-dark)}
+.brand-sub{border-left:1px solid var(--line-strong);padding-left:10px;font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--green-dark);line-height:1.2;max-width:9em}
+@media (max-width:420px){.brand-logo{height:34px}.brand-sub{display:none}}
+.brand-name{font-weight:800;line-height:1.1}
+.brand-name small{display:block;font-weight:500;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:#7FBF9C}
+.tabs{display:flex;gap:4px;margin-left:auto;overflow-x:auto}
+.tabs button{min-height:40px;padding:0 14px;border-radius:999px;border:0;background:transparent;color:var(--ink-soft);font-weight:700;cursor:pointer;white-space:nowrap}
+.tabs button:hover{background:var(--bg-2)}
+.tabs button[aria-current="page"]{background:var(--green);color:#fff}
+.me{display:flex;align-items:center;gap:6px;font-size:.85rem;color:var(--ink-soft)}
+.me select{min-height:36px;border-radius:999px;border:1px solid var(--line-strong);background:#fff;color:var(--ink);padding:0 10px;font-weight:700}
+@media (max-width:760px){.tabs{order:3;width:100%;margin-left:0;display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between}.tabs button{padding:0 8px;font-size:.84rem;white-space:normal;line-height:1.15;min-height:44px}.me{margin-left:auto}}
+.lang{display:inline-flex;border:1px solid var(--line-strong);border-radius:999px;overflow:hidden;flex:none}
+.lang button{min-height:36px;min-width:42px;border:0;background:#fff;color:var(--ink-soft);font-weight:700;font-size:.85rem;cursor:pointer}
+.lang button[aria-pressed="true"]{background:var(--navy);color:#fff}
+@media (max-width:760px){.lang{margin-left:auto}.me{margin-left:0}}
+.demo-bar{background:var(--warn-tint);color:var(--warn);border-bottom:1px solid #F1DE9F;font-size:.85rem;padding:6px 16px;text-align:center}
+
+main{flex:1;width:100%;max-width:1280px;margin:0 auto;padding:18px 16px 60px}
+h1,h2,h3{color:var(--navy);line-height:1.2;margin:0 0 .4em}
+h1{font-size:clamp(1.5rem,4vw,2rem)}
+h2{font-size:1.25rem}
+h3{font-size:1.05rem}
+.muted{color:var(--ink-soft)}
+.small{font-size:.88rem}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px}
+.eyebrow{font-size:.78rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--teal-dark)}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 16px;border-radius:12px;border:2px solid transparent;font-weight:700;cursor:pointer;text-decoration:none;font-size:.97rem}
+.btn-primary{background:var(--green);color:#fff}.btn-primary:hover{background:var(--green-dark)}
+.btn-call{background:var(--navy);color:#fff}.btn-call:hover{background:var(--navy-2)}
+.btn-secondary{background:#fff;color:var(--navy);border-color:var(--line-strong)}.btn-secondary:hover{border-color:var(--navy)}
+.btn-ghost{background:transparent;color:var(--navy)}.btn-ghost:hover{background:var(--bg-2)}
+.btn-danger{background:#fff;color:var(--err);border-color:#E8B4AE}
+.btn-sm{min-height:38px;padding:0 12px;font-size:.9rem;border-radius:10px}
+.btn[disabled],.btn[aria-disabled="true"]{opacity:.5;cursor:not-allowed}
+.link-btn{background:none;border:0;padding:2px;color:var(--teal-dark);font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+
+/* metrics */
+.head-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 20px;justify-content:space-between;margin-bottom:14px}
+.metrics{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px}
+@media (min-width:900px){.metrics{grid-template-columns:repeat(4,1fr)}}
+.metric{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;box-shadow:var(--shadow)}
+.metric .v{font-size:2rem;font-weight:800;color:var(--navy);line-height:1.1}
+.metric .k{font-weight:700;color:var(--navy);font-size:.95rem}
+.metric .d{font-size:.8rem;color:var(--ink-soft)}
+.progress{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:12px 16px;margin-bottom:14px;display:grid;gap:8px}
+.bar{height:10px;border-radius:99px;background:var(--bg-2);overflow:hidden}
+.bar>span{display:block;height:100%;background:var(--teal);border-radius:99px;transition:width .3s}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:999px;font-size:.8rem;font-weight:700;background:var(--bg-2);color:var(--navy);white-space:nowrap}
+.pill.teal{background:var(--teal-tint);color:var(--green-deep)}
+.pill.warn{background:var(--warn-tint);color:var(--warn)}
+.pill.err{background:var(--err-tint);color:var(--err)}
+.pill.ok{background:var(--ok-tint);color:var(--ok)}
+.pill.demo{background:#FFE9B3;color:#6B4700}
+
+/* filters */
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.chip{min-height:40px;padding:0 14px;border-radius:999px;border:1.5px solid var(--line-strong);background:#fff;font-weight:700;color:var(--navy);cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--navy);color:#fff;border-color:var(--navy)}
+.chip .n{opacity:.7;font-weight:600;margin-left:4px}
+
+/* list + ficha layout */
+.work{display:grid;gap:16px}
+@media (min-width:980px){.work{grid-template-columns:minmax(0,1fr) 440px;align-items:start}}
+.list{display:grid;gap:8px}
+.row{display:grid;gap:4px 14px;grid-template-columns:1fr auto;text-align:left;width:100%;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer}
+.row:hover{border-color:var(--teal)}
+.row[aria-current="true"]{border-color:var(--teal-dark);box-shadow:0 0 0 2px var(--teal-tint)}
+.row .co{font-weight:800;color:var(--navy)}
+.row .who{color:var(--ink)}
+.row .meta{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.86rem;color:var(--ink-soft)}
+.row .meta b{color:var(--navy);font-weight:600}
+.row .right{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+@media (min-width:1180px){.row{grid-template-columns:1.3fr 1fr 1fr auto}.row .meta{grid-column:auto;flex-direction:column;gap:2px}}
+.empty{background:#fff;border:1px dashed var(--line-strong);border-radius:var(--radius);padding:20px;text-align:center;color:var(--ink-soft)}
+
+/* ficha */
+.ficha{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);position:sticky;top:84px;max-height:calc(100vh - 100px);overflow:auto}
+.ficha-placeholder{padding:28px;color:var(--ink-soft);text-align:center}
+.f-head{padding:16px 18px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:2}
+.f-head .close{display:none}
+.f-body{padding:16px 18px 24px}
+.f-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.f-actions .full{grid-column:1/-1}
+.phones{display:grid;gap:8px;margin:12px 0}
+.phone-line{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.phone-line .lbl{font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-soft)}
+.phone-line .num{font-weight:800;color:var(--navy)}
+@media (max-width:979px){
+  .ficha{position:fixed;inset:0;top:0;max-height:none;border-radius:0;z-index:40;border:0}
+  .ficha.closed{display:none}
+  .f-head .close{display:inline-flex}
+  body.sheet-open{overflow:hidden}
+}
+dl.kv{margin:0;display:grid;grid-template-columns:110px 1fr;gap:4px 12px;font-size:.93rem}
+dl.kv dt{color:var(--ink-soft)}
+dl.kv dd{margin:0;font-weight:600;word-break:break-word}
+.sec{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+
+/* log form */
+.steps{display:flex;gap:6px;margin:6px 0 12px;font-size:.8rem;font-weight:700;color:var(--ink-soft)}
+.steps span{flex:1;padding-top:6px;border-top:4px solid var(--bg-2)}
+.steps span.on{border-color:var(--teal);color:var(--navy)}
+.tiles{display:grid;gap:8px}
+.tile{position:relative;display:flex;gap:10px;align-items:center;padding:12px 14px;border:1.5px solid var(--line-strong);border-radius:12px;background:#fff;cursor:pointer;min-height:50px;font-weight:600}
+.tile input{position:absolute;opacity:0;width:1px;height:1px}
+.tile .mark{flex:none;width:20px;height:20px;border-radius:50%;border:2px solid var(--line-strong);display:grid;place-items:center}
+.tile input:checked+.mark{border-color:var(--teal-dark);background:var(--teal-dark)}
+.tile input:checked+.mark::after{content:"";width:8px;height:8px;border-radius:50%;background:#fff}
+.tile:has(input:checked){border-color:var(--teal-dark);background:var(--teal-tint)}
+.tile:has(input:focus-visible){box-shadow:var(--focus)}
+.tile small{display:block;font-weight:500;color:var(--ink-soft);font-size:.82rem}
+.field{margin:0 0 12px}
+.field>label,.label{display:block;font-weight:700;color:var(--navy);margin-bottom:5px;font-size:.95rem}
+.opt{font-weight:500;color:var(--ink-soft);font-size:.85rem;margin-left:4px}
+input[type=text],input[type=email],input[type=tel],input[type=date],select,textarea{width:100%;min-height:44px;padding:8px 11px;border:1.5px solid var(--line-strong);border-radius:var(--radius-sm);background:#fff;font-size:1rem}
+textarea{min-height:76px;resize:vertical}
+[aria-invalid="true"]{border-color:var(--err)!important;background:#FFFBFA}
+.err{color:var(--err);font-size:.88rem;font-weight:600;margin:5px 0 0}
+.err:empty{display:none}
+.grid2{display:grid;gap:10px}
+@media (min-width:560px){.grid2{grid-template-columns:1fr 1fr}}
+.note{border-radius:12px;padding:10px 14px;font-size:.93rem;margin:10px 0}
+.note.info{background:var(--teal-tint);color:var(--green-deep)}
+.note.warn{background:var(--warn-tint);color:var(--warn)}
+.note.ok{background:var(--ok-tint);color:var(--ok)}
+.note.err-box{background:var(--err-tint);color:var(--err)}
+.saved{border:2px solid var(--ok);background:var(--ok-tint);border-radius:12px;padding:14px;margin-bottom:12px}
+.saved h3{color:var(--ok);margin:0 0 4px}
+
+/* timeline */
+.tl{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.tl li{border-left:3px solid var(--teal);padding:4px 0 4px 10px;font-size:.92rem}
+.tl li.email{border-color:var(--navy)}
+.tl li.claim{border-color:var(--line-strong);color:var(--ink-soft)}
+.tl .t{font-size:.8rem;color:var(--ink-soft)}
+
+/* activity table */
+.act-filters{display:grid;gap:10px;grid-template-columns:repeat(2,1fr);margin-bottom:12px}
+@media (min-width:900px){.act-filters{grid-template-columns:repeat(4,1fr)}}
+table.act{width:100%;border-collapse:collapse;background:#fff;border-radius:var(--radius);overflow:hidden;border:1px solid var(--line)}
+table.act th,table.act td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-size:.92rem;vertical-align:top}
+table.act th{background:var(--bg-2);color:var(--navy);font-size:.82rem;text-transform:uppercase;letter-spacing:.04em}
+@media (max-width:760px){
+  table.act thead{display:none}
+  table.act,table.act tbody,table.act tr,table.act td{display:block;width:100%}
+  table.act tr{border-bottom:1px solid var(--line);padding:8px 0}
+  table.act td{border:0;padding:2px 12px}
+  table.act td::before{content:attr(data-th) ": ";font-weight:700;color:var(--ink-soft);font-size:.8rem}
+}
+
+/* carga */
+.carga{display:grid;gap:16px}
+@media (min-width:980px){.carga{grid-template-columns:360px 1fr;align-items:start}}
+.carga>*,.work>*{min-width:0}
+.preview{overflow-x:auto;max-width:100%}
+table.pv{border-collapse:collapse;width:100%;min-width:980px;background:#fff}
+table.pv th,table.pv td{border-bottom:1px solid var(--line);padding:6px;font-size:.88rem;text-align:left;vertical-align:top}
+table.pv th{background:var(--bg-2);font-size:.78rem;text-transform:uppercase;color:var(--navy)}
+table.pv input{min-height:36px;padding:4px 8px;font-size:.9rem}
+table.pv tr.bad td{background:#FFF8F7}
+table.pv tr.dup td{background:#FFFBEF}
+table.pv tr.off td{opacity:.6}
+.flags{display:flex;flex-direction:column;gap:3px}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:12px 18px;border-radius:12px;box-shadow:var(--shadow);z-index:60;max-width:92vw;font-weight:600}
+footer{background:#fff;border-top:1px solid var(--line);color:var(--ink-soft);font-size:.85rem}
+footer .in{max-width:1280px;margin:0 auto;padding:14px 16px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}
+.spec h3{margin-top:18px}
+.spec li{margin:4px 0}
+.spec code{background:var(--bg-2);padding:1px 5px;border-radius:5px;font-size:.88em}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M4 7l8-4 8 4-8 4-8-4z" fill="#fff"/><path d="M4 12l8 4 8-4M4 17l8 4 8-4" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg></span><span class="brand-name">Prospecting Portal<small>Team demo</small></span>
+    </div>
+    <nav class="tabs" aria-label="Sections">
+      <button type="button" data-view="hoy" aria-current="page">Today</button>
+      <button type="button" data-view="actividad">Activity</button>
+      <button type="button" data-view="carga">Daily upload</button>
+      <button type="button" data-view="spec">Shared version</button>
+    </nav>
+    <div class="lang" role="group" aria-label="Language / Idioma">
+      <button type="button" data-lang="en" aria-pressed="true" lang="en">EN</button>
+      <button type="button" data-lang="es" aria-pressed="false" lang="es">ES</button>
+    </div>
+    <label class="me"><span>Working as</span>
+      <select id="meSel" aria-label="Sales rep (demo)"></select>
+    </label>
+  </div>
+</header>
+<div class="demo-bar" role="note"><strong>DEMO</strong> · Fictitious data saved only in this browser. Switch reps above or open another tab to simulate the team.</div>
+
+<main id="main" tabindex="-1">
+  <section data-v="hoy"></section>
+  <section data-v="actividad" hidden></section>
+  <section data-v="carga" hidden></section>
+  <section data-v="spec" hidden></section>
+</main>
+
+<footer><div class="in">
+  <span>DEMO prototype · not published · no real data</span>
+  <span style="display:flex;gap:8px;flex-wrap:wrap">
+    <button type="button" class="btn btn-ghost btn-sm" id="demoReset">Reset demo</button>
+    <button type="button" class="btn btn-ghost btn-sm" id="demoEmpty">Clear all (test upload)</button>
+    <label class="small" style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="demoFail"> Simulate a failure on the next save</label>
+  </span>
+</div></footer>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+(function(){
+"use strict";
+/* ====================== utilities ====================== */
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad=n=>String(n).padStart(2,"0");
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const today=()=>ymd(new Date());
+const L=(en,es)=>ui.lang==="es"?es:en;           // pick text by language
+const LOC=()=>ui.lang==="es"?"es-US":"en-US";
+const addDays=(iso,n)=>{const [y,m,d]=iso.split("-").map(Number);return ymd(new Date(y,m-1,d+n));};
+const fmtDay=iso=>{const [y,m,d]=iso.split("-").map(Number);const s=new Date(y,m-1,d).toLocaleDateString(LOC(),{weekday:"long",day:"numeric",month:"long",year:"numeric"});return s.charAt(0).toUpperCase()+s.slice(1);};
+const fmtShort=iso=>{ if(iso===today()) return L("today","hoy"); if(iso===addDays(today(),1)) return L("tomorrow","mañana"); if(iso===addDays(today(),-1)) return L("yesterday","ayer"); const [y,m,d]=iso.split("-").map(Number); return new Date(y,m-1,d).toLocaleDateString(LOC(),{day:"numeric",month:"short"}); };
+const fmtTime=ts=>new Date(ts).toLocaleTimeString(LOC(),{hour:"numeric",minute:"2-digit"});
+const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
+const digits=s=>String(s||"").replace(/\D/g,"");
+const telHref=s=>{const d=digits(s);return d.length===10?"tel:+1"+d:(d.length>10?"tel:+"+d:"");};
+const EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const norm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9@.]+/g," ").trim();
+const GOAL=10;
+
+/* storage may be missing or throw in some viewers: fall back to memory */
+const MEM={};
+const LS={get(k){try{return localStorage.getItem(k);}catch(e){return k in MEM?MEM[k]:null;}},set(k,v){try{localStorage.setItem(k,v);}catch(e){MEM[k]=v;}}};
+const SS={get(k){try{return sessionStorage.getItem(k);}catch(e){return null;}},set(k,v){try{sessionStorage.setItem(k,v);}catch(e){}}};
+/* ====================== catalogs ====================== */
+const SELLERS=[ {id:"ana",name:"Ana R. (demo)"},{id:"luis",name:"Luis M. (demo)"},{id:"carla",name:"Carla T. (demo)"} ];
+const CAT={es:{o:{no_answer:"Sin respuesta",unavailable:"No estaba / No disponible",voicemail:"Dejé mensaje",reception_email:"Recepción pidió enviar un correo",spoke:"Hablé con el contacto",referred:"Me refirieron a otra persona",not_qualified:"No califica"},
+  e:{sent:"Correo enviado",replied:"Respondió por correo"},n:{call:"Llamar de nuevo",email:"Enviar correo",followup:"Dar seguimiento",none:"Sin próximo paso (cerrar)"}}};
+function applyCatalogs(){ if(!CAT.en){ CAT.en={o:Object.fromEntries(Object.entries(OUTCOMES).map(([k,v])=>[k,v.label])),e:Object.fromEntries(Object.entries(EMAIL_OUT).map(([k,v])=>[k,v.label])),n:Object.assign({},NEXT)}; } const C=CAT[ui.lang]; for(const k in OUTCOMES) OUTCOMES[k].label=C.o[k]; for(const k in EMAIL_OUT) EMAIL_OUT[k].label=C.e[k]; for(const k in NEXT) NEXT[k]=C.n[k]; }
+const sellerName=id=>(SELLERS.find(s=>s.id===id)||{name:id||"—"}).name;
+const OUTCOMES={
+  no_answer:{label:"No answer",next:["call",1]},
+  unavailable:{label:"Not in / Unavailable",next:["call",1]},
+  voicemail:{label:"Left a message",next:["call",2]},
+  reception_email:{label:"Front desk asked for an email",next:["email",0],hint:"Write down the email they gave you"},
+  spoke:{label:"Spoke with the contact",next:["followup",3],reached:true},
+  referred:{label:"Referred to someone else",next:["call",0],hint:"Log who you were referred to"},
+  not_qualified:{label:"Not a fit",next:["none",0]}
+};
+const EMAIL_OUT={sent:{label:"Email sent"},replied:{label:"Replied by email",reached:true}};
+const NEXT={call:"Call again",email:"Send email",followup:"Follow up",none:"No next step (close)"};
+
+/* ====================== Store (demo = localStorage) ======================
+   Interface designed to be swapped for an API in the shared version:
+   load(), claim(id,me), release(id,me), logActivity(act,patch), saveBatch(date,rows), reset(kind)
+   Every write is all-or-nothing: if it fails, in-memory state does not change. */
+const KEY="team_prospecting_demo_v1";
+let db=null;
+const Store={
+  failNext:false,
+  read(){ try{ return JSON.parse(LS.get(KEY)||"null"); }catch(e){ return null; } },
+  async load(){ db=this.read(); if(!db){ db=seed(); LS.set(KEY,JSON.stringify(db)); } return db; },
+  async tx(fn){
+    await new Promise(r=>setTimeout(r,120)); // simulated latency
+    const fresh=this.read()||db;               // read the latest (another tab may have changed it)
+    const draft=JSON.parse(JSON.stringify(fresh));
+    const result=fn(draft);
+    if(this.failNext){ this.failNext=false; $("#demoFail").checked=false; throw new Error(L("Could not save (simulated failure).","No se pudo guardar (fallo simulado).")); }
+    LS.set(KEY,JSON.stringify(draft));
+    db=draft; return result;
+  },
+  claim(id,me){ return this.tx(d=>{ const c=d.contacts[id];
+      if(c.assignedTo && c.assignedTo!==me){ const e=new Error(L(`${sellerName(c.assignedTo)} already took this contact.`,`${sellerName(c.assignedTo)} ya tomó este contacto.`)); e.code="taken"; throw e; }
+      if(c.assignedTo===me) return;
+      c.assignedTo=me; c.assignedAt=Date.now();
+      d.activities.push({id:uid(),ts:Date.now(),date:today(),contactId:id,seller:me,channel:"claim",outcome:"claim"}); }); },
+  release(id,me){ return this.tx(d=>{ const c=d.contacts[id]; if(c.assignedTo!==me) throw new Error(L("Only the rep who took it can release it.","Solo quien lo tomó puede soltarlo.")); c.assignedTo=null; c.assignedAt=null;
+      d.activities.push({id:uid(),ts:Date.now(),date:today(),contactId:id,seller:me,channel:"claim",outcome:"release"}); }); },
+  logActivity(act,patch){ return this.tx(d=>{ const c=d.contacts[act.contactId];
+      if(c.assignedTo!==act.seller){ const e=new Error(c.assignedTo?L(`${sellerName(c.assignedTo)} has this contact.`,`${sellerName(c.assignedTo)} tiene este contacto.`):L("Take the contact before logging.","Toma el contacto antes de registrar.")); e.code="taken"; throw e; }
+      d.activities.push(act); Object.assign(c,patch); }); },
+  saveBatch(date,rows){ return this.tx(d=>{ d.batches[date]=d.batches[date]||[];
+      rows.forEach(r=>{ const id=uid(); d.contacts[id]=Object.assign({id,batchDate:date,assignedTo:null,next:null,createdAt:Date.now()},r); d.batches[date].push(id); }); return rows.length; }); },
+  async reset(kind){ db = kind==="empty" ? {version:1,contacts:{},batches:{},activities:[]} : seed(); LS.set(KEY,JSON.stringify(db)); }
+};
+window.addEventListener("storage",e=>{ if(e.key===KEY){ db=Store.read()||db; render(); }});
+
+/* ====================== test data (FICTITIOUS) ====================== */
+const DEMO_ROWS=[
+ ["Bayfront Signs & Displays (DEMO)","Marisol Vega","Purchasing Manager","305-555-0101","305-555-0150","mvega@bayfront-demo.example.com","Miami-Dade","Trade show directory"],
+ ["Coral Marine Fabrication (DEMO)","Derek Holt","Shop Foreman","305-555-0102","","dholt@coralmarine-demo.example.com","Miami-Dade","Referral"],
+ ["Palmetto Store Fixtures (DEMO)","Yanet Ortiz","Operations Director","","954-555-0103","","Broward","LinkedIn"],
+ ["Gulfline Medical Devices (DEMO)","Priya Nair","Product Engineer","561-555-0104","561-555-0151","pnair@gulfline-demo.example.com","Palm Beach","Website"],
+ ["Keystone Kitchens (DEMO)","Tomás Ferrer","Owner","305-555-0105","","tferrer@keystone-demo.example.com","Miami-Dade","Google Maps"],
+ ["Everglades Ag Supply (DEMO)","Lena Brooks","Buyer","","239-555-0106","lbrooks@everglades-demo.example.com","Southwest FL","Chamber of commerce list"],
+ ["Brickell Exhibit Co. (DEMO)","Andrés Salas","Project manager","305-555-0107","305-555-0152","asalas@brickellexhibit-demo.example.com","Miami-Dade","Trade show directory"],
+ ["Sunrise Aquatics (DEMO)","Kevin Duarte","General Manager","954-555-0108","","","Broward","Referral"],
+ ["Atlantic Lab Builders (DEMO)","Sofía Ramírez","Purchasing Coordinator","561-555-0109","561-555-0153","sramirez@atlanticlab-demo.example.com","Palm Beach","Website"],
+ ["Harborview Print Studio (DEMO)","Noah Pierce","Production Manager","305-555-0110","","npierce@harborview-demo.example.com","Miami-Dade","LinkedIn"]
+];
+const FIELDS=["company","name","title","phoneDirect","phoneMain","email","territory","source"];
+const rowObj=a=>Object.fromEntries(FIELDS.map((f,i)=>[f,a[i]||""]));
+function seed(){
+  const d={version:1,contacts:{},batches:{},activities:[]};
+  const t=today(), y=addDays(t,-1), y2=addDays(t,-2);
+  d.batches[t]=[];
+  DEMO_ROWS.forEach(a=>{ const id=uid(); d.contacts[id]=Object.assign({id,batchDate:t,assignedTo:null,next:null,demo:true},rowObj(a)); d.batches[t].push(id); });
+  // earlier batch with open follow-ups (for the previous-days section)
+  const prev=[["Westshore Plastics Repair (DEMO)","Hugo Lara","Supervisor","305-555-0111","","hlara@westshore-demo.example.com","Miami-Dade","Referral"],
+              ["Lakeside Cabinetry (DEMO)","Rita Moss","Buyer","954-555-0112","954-555-0154","rmoss@lakeside-demo.example.com","Broward","Website"]];
+  d.batches[y]=[];
+  prev.forEach((a,i)=>{ const id=uid(); const c=Object.assign({id,batchDate:y,assignedTo:i?"carla":"luis",demo:true},rowObj(a));
+    const base=new Date(); base.setDate(base.getDate()-1); base.setHours(10+i,15,0,0);
+    if(i===0){ c.next={type:"followup",due:t,note:"Asked for HDPE pricing"}; d.activities.push({id:uid(),ts:+base,date:y,contactId:id,seller:"luis",channel:"call",line:"direct",outcome:"spoke",note:"Interested in HDPE for boards",next:c.next}); }
+    else { c.next={type:"call",due:y,note:""}; d.activities.push({id:uid(),ts:+base,date:y,contactId:id,seller:"carla",channel:"call",line:"main",outcome:"no_answer",next:c.next}); }
+    d.contacts[id]=c; d.batches[y].push(id); });
+  return d;
+}
+
+/* ====================== UI state ====================== */
+const ui={ lang:(LS.get("lp_lang")==="es"?"es":"en"), view:"hoy", me:SS.get("lp_me")||"ana", filter:"all", selected:null, mode:null, drafts:{}, emailDrafts:{}, saved:null, err:null,
+  act:{date:today(),seller:"",territory:"",channel:""}, staging:[], loadDate:today(), addErr:{} };
+
+/* ====================== calculations ====================== */
+const acts=()=>db.activities;
+const contactActs=id=>acts().filter(a=>a.contactId===id).sort((a,b)=>a.ts-b.ts);
+const lastWork=id=>contactActs(id).filter(isWork).pop();
+const isOpen=n=>n && n.type && n.type!=="none";
+const isOverdue=n=>isOpen(n) && n.due < today();
+const emailPending=c=>isOpen(c.next) && c.next.type==="email";
+function metrics(date){
+  const A=acts().filter(a=>a.date===date);
+  const calls=A.filter(a=>a.channel==="call");
+  const emails=A.filter(a=>a.channel==="email"&&a.outcome==="sent");
+  const worked=new Set(A.filter(a=>a.channel==="call"||a.channel==="email").map(a=>a.contactId));
+  const reached=new Set(A.filter(a=>(a.channel==="call"&&OUTCOMES[a.outcome]&&OUTCOMES[a.outcome].reached)||(a.channel==="email"&&a.outcome==="replied")).map(a=>a.contactId));
+  return {calls:calls.length,emails:emails.length,worked:worked.size,reached:reached.size,workedIds:worked};
+}
+const batch=date=>(db.batches[date]||[]).map(id=>db.contacts[id]).filter(Boolean);
+const pendingEmails=()=>Object.values(db.contacts).filter(emailPending);
+const prevPending=()=>Object.values(db.contacts).filter(c=>c.batchDate<today() && isOpen(c.next)).sort((a,b)=>a.next.due.localeCompare(b.next.due));
+const nextLabel=n=>{ if(!n) return "—"; if(n.type==="none") return L("Closed","Cerrado"); return `${NEXT[n.type]} · ${fmtShort(n.due)}`; };
+const outcomeLabel=a=>a.channel==="call"?(OUTCOMES[a.outcome]||{}).label:a.channel==="email"?(EMAIL_OUT[a.outcome]||{}).label:a.channel==="draft"?L("Opened draft (send not confirmed)","Abrió borrador (sin confirmar envío)"):(a.outcome==="claim"?L("Took the contact","Tomó el contacto"):L("Released the contact","Soltó el contacto"));
+const channelLabel=a=>a.channel==="call"?L(`Call · ${a.line==="main"?"main line":"direct"}`,`Llamada · ${a.line==="main"?"línea general":"directo"}`):a.channel==="email"?L("Email","Correo"):a.channel==="draft"?L("Email (draft)","Correo (borrador)"):L("Assignment","Asignación");
+const isWork=a=>a.channel==="call"||a.channel==="email";
+
+/* ====================== navigation ====================== */
+function go(view){ ui.view=view; $$("[data-v]").forEach(s=>s.hidden=s.dataset.v!==view); $$(".tabs button").forEach(b=>b.dataset.view===view?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current")); render(); $("#main").focus({preventScroll:true}); window.scrollTo({top:0}); }
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-view]"); if(b) go(b.dataset.view); });
+/* in-page confirmation: first click arms the button, second click within 5 s confirms */
+function confirmClick(btn,msg){
+  if(btn.dataset.armed==="1"){ btn.dataset.armed=""; clearTimeout(btn._t); btn.textContent=btn._label; return true; }
+  btn._label=btn.textContent; btn.dataset.armed="1"; btn.textContent=tx("Click again to confirm"); toast(msg);
+  btn._t=setTimeout(()=>{ btn.dataset.armed=""; btn.textContent=btn._label; },5000);
+  return false;
+}
+function toast(msg){ const t=$("#toast"); t.textContent=tx(msg); t.hidden=false; clearTimeout(toast._t); toast._t=setTimeout(()=>t.hidden=true,3500); }
+
+
+/* ====================== EN / ES ======================
+   Fixed labels are written in English in the templates and translated
+   after each render with this dictionary. Text built from live values
+   (counts, dates, names) is translated in place with L(en, es). */
+const ES_DICT={"Click again to confirm":"Haz clic otra vez para confirmar","No open follow-ups from previous days.":"No hay seguimientos pendientes de días anteriores.","Replied by email":"Respondió por correo","Skip to content": "Ir al contenido", "Sections": "Secciones", "Today": "Hoy", "Activity": "Actividad", "Daily upload": "Carga diaria", "Shared version": "Versión compartida", "Working as": "Trabajando como", "· Fictitious data saved only in this browser. Switch reps above or open another tab to simulate the team.": "· Datos ficticios guardados solo en este navegador. Cambia de vendedor arriba o abre otra pestaña para simular al equipo.", "Today's metrics": "Métricas de hoy", "Contacts worked": "Contactos trabajados", "Unique, with at least one call or email": "Únicos con al menos una llamada o correo", "Calls logged": "Llamadas registradas", "Every attempt, answered or not": "Todos los intentos, contesten o no", "Emails sent": "Correos enviados", "Only those the rep confirmed": "Solo los confirmados por el vendedor", "Contacts reached": "Contactos logrados", "Spoke with the contact or got an email reply": "Habló con el contacto o respondió el correo", "Batch progress": "Avance del lote", "follow-up(s) from previous days.": "seguimiento(s) de días anteriores.", "See in Activity": "Ver en Actividad", "Filter contacts": "Filtrar contactos", "All": "Todos", "Unclaimed": "Sin tomar", "Assigned": "Asignados", "Email pending": "Correo pendiente", "Follow-up overdue": "Seguimiento vencido", "Purchasing Manager": "Gerente de compras", "Territory:": "Territorio:", "Last activity:": "Última gestión:", "None": "Ninguna", "Next step:": "Próximo paso:", "Shop Foreman": "Jefe de taller", "Operations Director": "Directora de operaciones", "Product Engineer": "Ingeniera de producto", "Owner": "Propietario", "Buyer": "Compradora", "Southwest FL": "Suroeste FL", "General Manager": "Gerente general", "Purchasing Coordinator": "Coordinadora de compras", "Production Manager": "Gerente de producción", "Contact card": "Ficha del contacto", "Pick a contact": "Elige un contacto", "Take a contact from the list to call and log the activity.": "Toma un contacto de la lista para llamar y registrar la gestión.", "DEMO prototype · not published · no real data": "Prototipo DEMO · no publicado · sin datos reales", "Reset demo": "Restablecer demo", "Clear all (test upload)": "Vaciar (probar carga)", "Simulate a failure on the next save": "Simular fallo en el próximo guardado", "TEST DATA": "DATO DE PRUEBA", "Close contact card": "Cerrar ficha", "Take contact": "Tomar contacto", "Call direct": "Llamar directo", "Open email draft": "Abrir borrador de correo", "Take it first so nobody else calls at the same time.": "Tómalo primero para que nadie más lo llame al mismo tiempo.", "Direct phone": "Teléfono directo", "Call": "Llamar", "Main line": "Línea general", "Email": "Correo", "Next step": "Próximo paso", "History": "Historial", "No activity yet.": "Sin gestiones todavía.", "Contact taken. It's yours now.": "Contacto tomado. Ya es tuyo.", "Yours": "Tuyo", "Yours · Release": "Tuyo · Soltar", "Log a call": "Registrar llamada", "Replied by email": "Respondió por correo", "Took the contact": "Tomó el contacto", "1 · Outcome": "1 · Resultado", "2 · Details": "2 · Detalles", "3 · Next step": "3 · Próximo paso", "Which line did you call?": "¿A qué línea llamaste?", "Direct": "Directo", "Outcome": "Resultado", "No answer": "Sin respuesta", "Not in / Unavailable": "No estaba / No disponible", "Left a message": "Dejé mensaje", "Front desk asked for an email": "Recepción pidió enviar un correo", "Spoke with the contact": "Hablé con el contacto", "Referred to someone else": "Me refirieron a otra persona", "Not a fit": "No califica", "Choose an outcome.": "Elige un resultado.", "Save activity": "Guardar gestión", "Cancel": "Cancelar", "Call again": "Llamar de nuevo", "Send email": "Enviar correo", "Follow up": "Dar seguimiento", "No next step (close)": "Sin próximo paso (cerrar)", "Date": "Fecha", "Note": "Nota", "(optional)": "(opcional)", "What they buy, who to ask for, best time…": "Qué compran, a quién preguntar, mejor horario…", "Email the front desk gave": "Correo que dio recepción", "(today). Does not count as a contact reached.": "(hoy). No cuenta como contacto logrado.", "Referred person": "Persona referida", "Name": "Nombre", "Enter at least the name.": "Escribe al menos el nombre.", "Title": "Cargo", "(if given)": "(si lo dieron)", "Phone": "Teléfono", "Invalid email.": "Correo no válido.", "It will be closed with no next step.": "Se cerrará sin próximo paso.", "Not saved.": "No se guardó.", "Call saved": "Llamada guardada", "✓ Call logged": "✓ Llamada registrada", "Next contact →": "Siguiente contacto →", "Stay here": "Quedarme aquí", "Front desk gave:": "Recepción dio:", ". Open the draft, review it and send it from your email. Confirm only after you have sent it.": ". Abre el borrador, revísalo y envíalo desde tu correo. Confirma solo cuando lo hayas enviado.", "After the email": "Después del correo", "Yes, I sent it": "Sí, lo envié", "Not available": "No disponible", "✓ Reply logged": "✓ Respuesta registrada", "Counts as a contact reached. Next step: follow up tomorrow.": "Cuenta como contacto logrado. Próximo paso: dar seguimiento mañana.", "Email sent": "Correo enviado", "Reply logged": "Respuesta registrada", "No contacts in this filter.": "Ningún contacto en este filtro.", "Team activity": "Actividad del equipo", "Activity filters": "Filtros de actividad", "Sales rep": "Vendedor", "Branch / territory": "Sucursal / territorio", "Channel": "Canal", "Assignment": "Asignación", "Day summary": "Resumen del día", "Unique, whole team": "Únicos, todo el equipo", "Attempts": "Intentos", "Confirmed": "Confirmados", "Spoke or replied": "Habló o respondió", "current status, whole team": "estado actual, todo el equipo", "Timeline": "Cronología", "Time": "Hora", "Company": "Empresa", "Contact": "Contacto", "Call · direct": "Llamada · directo", "Open follow-ups from previous days": "Seguimientos pendientes de días anteriores", "Kept apart from today's batch. Sorted by due date.": "Separados del lote de hoy. Ordenados por fecha de vencimiento.", "Batch:": "Lote:", "Owner:": "Responsable:", "Asked for HDPE pricing": "Pidió precios de HDPE", "No activity for this date and filters.": "Sin gestiones para esta fecha y filtros.", "Upload the batch": "Cargar el lote", "Goal: 10 contacts per day. Review the preview before saving.": "Meta: 10 contactos por día. Revisa la vista previa antes de guardar.", "Batch date": "Fecha del lote", "Import CSV": "Importar CSV", "Columns: company, name, title, phone, main phone (optional), email, branch, source. Comma, semicolon or tab separated. Spanish headers also work.": "Columnas: empresa, nombre, cargo, telefono, linea general (opcional), correo, sucursal, fuente. Acepta coma, punto y coma o tabulador.", "CSV file": "Archivo CSV", "Or paste the contents": "O pegar el contenido", "company,name,title,phone,email,branch,source": "empresa,nombre,cargo,telefono,correo,sucursal,fuente", "Read pasted text": "Leer texto pegado", "Use sample CSV (fictitious)": "Usar CSV de ejemplo (ficticio)", "Add one": "Agregar uno", "Branch or territory": "Sucursal o territorio", "Source": "Fuente", "Needs at least one phone or email.": "Necesita al menos un teléfono o un correo.", "Add to preview": "Agregar a la vista previa", "Preview": "Vista previa", "will be saved": "se guardarán", "Import a CSV or add contacts to see the preview.": "Importa un CSV o agrega contactos para ver la vista previa.", "Enter the company.": "Escribe la empresa.", "Enter the name.": "Escribe el nombre.", "Add a phone or an email.": "Agrega un teléfono o un correo.", "Include the area code (10 digits).": "Incluye código de área (10 dígitos).", "Couldn't find the company and name columns. Use headers like: company, name, title, phone, main phone, email, branch, source.": "No encontré las columnas de empresa y nombre. Usa encabezados como: empresa, nombre, cargo, telefono, linea general, correo, sucursal, fuente.", "Discard preview": "Descartar vista previa", "Include": "Incluir", "Check": "Revisión", "Remove": "Quitar", "Main line only": "Solo línea general", "From demo to company-wide use": "Para pasar de demo a uso en toda la empresa", "What the shared version needs": "Qué necesita la versión compartida", "This demo saves to the browser. For the team to see the same data from different computers and phones, it needs:": "Esta demo guarda en el navegador. Para que el equipo vea lo mismo desde distintos equipos y teléfonos, se necesita:", "1. Access": "1. Acceso", "An internal link reachable only by authorized staff (not indexed, behind sign-in).": "Un enlace interno accesible solo al personal autorizado (no indexado, detrás de inicio de sesión).", "Sign-in with the company account (SSO). The sales rep comes from the sign-in token, not from a picker as in this demo.": "Inicio de sesión con la cuenta corporativa (SSO). El vendedor sale del token, no de un selector como en esta demo.", "manager": "responsable", "(uploads batches, reassigns) and": "(carga lotes, reasigna) y", "sales rep": "vendedor", "(takes contacts, logs activity).": "(toma, registra).", "2. Shared database": "2. Base de datos común", "(id, batch, company, name, title, direct phone, main line, email, territory, source, assigned_to, assigned_at, next_step, due, version).": "(id, lote, empresa, nombre, cargo, tel. directo, línea general, correo, territorio, fuente, asignado_a, asignado_en, próximo_paso, vence, versión).", "(date, uploaded_by, uploaded_at).": "(fecha, cargado_por, cargado_en).", "— append-only, never edited (id, contact, rep, channel, line, outcome, note, email, referral, next_step, server time).": "— solo se agrega, nunca se edita (id, contacto, vendedor, canal, línea, resultado, nota, correo, referido, próximo_paso, hora del servidor).", "3. Server rules": "3. Reglas en el servidor", "Who did each activity:": "Quién hizo cada gestión:", "the server sets the user and the time; the browser cannot choose them.": "el servidor pone el usuario y la hora; el navegador no puede elegirlos.", "Two reps take the same contact:": "Dos vendedores toman el mismo contacto:", "one atomic operation, e.g.": "una sola operación atómica, p. ej.", "UPDATE contacts SET assigned_to = :me WHERE id = :id AND assigned_to IS NULL": "UPDATE contacts SET assigned_to = :yo WHERE id = :id AND assigned_to IS NULL", ". If no row is updated, respond": ". Si no actualiza ninguna fila, responde", "with who has it; the card shows \"Taken by …\".": "con quién lo tiene; la ficha muestra \"Tomado por …\".", "Logging activity requires the contact to be yours (or the manager role).": "Registrar una gestión exige que el contacto sea tuyo (o rol responsable).", "Duplicates on upload: the same checks as the preview, repeated on the server.": "Duplicados al cargar: misma validación que la vista previa, repetida en el servidor.", "Refresh: poll for changes every 20–30 s, or use a WebSocket, so the \"Today\" list stays current.": "Actualización: consultar cambios cada 20–30 s o con WebSocket para que la lista \"Hoy\" se mantenga al día.", "4. Minimum API": "4. API mínima", "GET /api/day/:date": "GET /api/day/:fecha", "batch, contacts, activity and metrics": "lote, contactos, actividad y métricas", "(call, email sent, reply)": "(llamada, correo enviado, respuesta)", "POST /api/batches/:date": "POST /api/batches/:fecha", "(validated rows)": "(filas validadas)", "5. Data and privacy": "5. Datos y privacidad", "No real data, keys or credentials in the HTML. The HTML only knows the API URL.": "Nada de datos reales, claves ni credenciales en el HTML. El HTML solo conoce la URL del API.", "Decide who approves contact sources and how long the data is kept.": "Definir quién aprueba las fuentes de contactos y cuánto tiempo se guardan.", "Out of scope for this prototype: syncing with the CRM/ERP and sending email from the server (here the rep sends from their own email and confirms).": "Fuera de alcance de este prototipo: sincronizar con el CRM/ERP y enviar correos desde el servidor (aquí el vendedor envía desde su propio correo y confirma).", "Data cleared": "Datos vaciados", "No batch loaded": "Sin lote cargado", "No batch loaded for today.": "No hay lote cargado para hoy.", "Upload contacts": "Cargar contactos", "Demo reset": "Demo restablecida", "Clear all demo data to test the upload?": "¿Vaciar todos los datos de la demo para probar la carga?", "Reset the demo with the 10 fictitious contacts? Activity will be erased.": "¿Restablecer la demo con los 10 contactos ficticios? Se borra la actividad.", "You have an unsaved call. Release anyway?": "Tienes una llamada sin guardar. ¿Soltar igualmente?", "Contact released.": "Contacto liberado.", "Take the contact first.": "Toma el contacto primero.", "No unclaimed contacts left in today's batch.": "No quedan contactos libres en el lote de hoy.", "Added to preview": "Agregado a la vista previa", "Email logged as sent": "Correo registrado como enviado", "Choose today or a later date.": "Elige hoy o una fecha posterior.", "Enter the email they gave you (name@company.com).": "Escribe el correo que te dieron (nombre@empresa.com).", "Missing company": "Falta empresa", "Missing name": "Falta nombre", "No phone or email": "Sin teléfono ni correo", "Invalid email": "Correo no válido", "Incomplete phone": "Teléfono incompleto", "No title": "Sin cargo", "No branch/territory": "Sin sucursal/territorio", "No territory": "Sin territorio", "Saving…": "Guardando…", "The file is empty.": "El archivo está vacío.", "No phone": "Sin teléfono", "No email on file": "Sin correo registrado", "Call logged": "Llamada registrada", "Email confirmed": "Correo confirmado", "Released the contact": "Soltó el contacto", "Front desk asked for email": "Recepción pidió correo", "Draft opened": "Borrador abierto", "Interested in HDPE for boards": "Interesado en HDPE para tablas", "Go to Today": "Ir a Hoy", "Website": "Sitio web", "Referral": "Referido", "Trade show directory": "Directorio de ferias", "Chamber of commerce list": "Lista de cámara de comercio"};
+function tx(str){ if(ui.lang!=="es"||!str) return str; const m=String(str).match(/^(\s*)([\s\S]*?)(\s*)$/); const v=ES_DICT[m[2]]; return v===undefined?str:m[1]+v+m[3]; }
+const TX_ATTRS=["placeholder","aria-label","data-th","title"];
+function translateDOM(root){
+  const w=document.createTreeWalker(root||document.body,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT); let n;
+  while((n=w.nextNode())){
+    if(n.nodeType===3){ const p=n.parentElement; if(!p||p.closest("script,style")) continue; if(n.__en===undefined) n.__en=n.nodeValue; const v=tx(n.__en); if(n.nodeValue!==v) n.nodeValue=v; }
+    else for(const a of TX_ATTRS){ if(!n.hasAttribute(a)) continue; const k="__en_"+a; if(n[k]===undefined) n[k]=n.getAttribute(a); const v=tx(n[k]); if(n.getAttribute(a)!==v) n.setAttribute(a,v); }
+  }
+}
+function setLang(lang){
+  ui.lang=lang; LS.set("lp_lang",lang);
+  applyCatalogs();
+  document.documentElement.lang=lang;
+  document.title=L("Team prospecting portal","Portal de prospección del equipo");
+  $$("[data-lang]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.lang===lang)));
+  render();
+}
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-lang]"); if(b) setLang(b.dataset.lang); });
+
+/* ====================== render ====================== */
+function render(){
+  if(ui.view==="hoy") renderHoy();
+  if(ui.view==="actividad") renderActividad();
+  if(ui.view==="carga") renderCarga();
+  if(ui.view==="spec") renderSpec();
+  translateDOM();
+}
+
+/* ---------- TODAY ---------- */
+function renderHoy(){
+  const sec=$('[data-v="hoy"]'), t=today(), B=batch(t), m=metrics(t);
+  const workedInBatch=B.filter(c=>contactActs(c.id).some(isWork)).length;
+  const counts={all:B.length,free:B.filter(c=>!c.assignedTo).length,assigned:B.filter(c=>c.assignedTo).length,email:B.filter(emailPending).length,overdue:B.filter(c=>isOverdue(c.next)).length};
+  const F={all:()=>true,free:c=>!c.assignedTo,assigned:c=>!!c.assignedTo,email:emailPending,overdue:c=>isOverdue(c.next)};
+  const list=B.filter(F[ui.filter]);
+  const pp=prevPending();
+  const batchNote = !B.length ? `<span class="pill warn">No batch loaded</span>` :
+    B.length<GOAL ? `<span class="pill warn">${L(`${B.length} of ${GOAL} loaded · ${GOAL-B.length} short`,`${B.length} de ${GOAL} cargados · faltan ${GOAL-B.length}`)}</span>` : `<span class="pill ok">${L("Batch complete","Lote completo")}: ${B.length}</span>`;
+  sec.innerHTML=`
+  <div class="head-row"><div><span class="eyebrow">Today</span><h1>${esc(fmtDay(t))}</h1></div>
+    <div>${batchNote}</div></div>
+  <div class="metrics" aria-label="Today's metrics">
+    ${metric(m.worked,"Contacts worked","Unique, with at least one call or email")}
+    ${metric(m.calls,"Calls logged","Every attempt, answered or not")}
+    ${metric(m.emails,"Emails sent","Only those the rep confirmed")}
+    ${metric(m.reached,"Contacts reached","Spoke with the contact or got an email reply")}
+  </div>
+  <div class="progress"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><strong>Batch progress</strong><span class="muted small">${L(`${workedInBatch} of ${B.length} worked · daily goal ${GOAL}`,`${workedInBatch} de ${B.length} trabajados · meta diaria ${GOAL}`)}</span></div>
+    <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${Math.max(B.length,1)}" aria-valuenow="${workedInBatch}" aria-label="Batch progress"><span style="width:${B.length?Math.round(workedInBatch/B.length*100):0}%"></span></div>
+    ${pp.length?`<p class="small" style="margin:0">${L("","Hay ")}<strong>${pp.length}</strong> ${L("follow-up(s) from previous days.","seguimiento(s) de días anteriores.")} <button type="button" class="link-btn" data-view="actividad">${L("See in Activity","Ver en Actividad")}</button></p>`:""}
+  </div>
+  <div class="work">
+    <div>
+      <div class="filters" role="group" aria-label="Filter contacts">
+        ${chip("all","All",counts.all)}${chip("free","Unclaimed",counts.free)}${chip("assigned","Assigned",counts.assigned)}${chip("email","Email pending",counts.email)}${chip("overdue","Follow-up overdue",counts.overdue)}
+      </div>
+      <div class="list" id="list">
+        ${!B.length?`<div class="empty"><p><strong>No batch loaded for today.</strong></p><button type="button" class="btn btn-primary" data-view="carga">Upload contacts</button></div>`:
+          list.length?list.map(rowHTML).join(""):`<div class="empty">No contacts in this filter.</div>`}
+      </div>
+    </div>
+    <aside class="ficha ${ui.selected?"":"closed"}" id="ficha" aria-label="Contact card">${fichaHTML()}</aside>
+  </div>`;
+  document.body.classList.toggle("sheet-open", !!ui.selected && matchMedia("(max-width:979px)").matches);
+}
+const metric=(v,k,d)=>`<div class="metric"><div class="v">${v}</div><div class="k">${k}</div><div class="d">${d}</div></div>`;
+const chip=(id,l,n)=>`<button type="button" class="chip" data-filter="${id}" aria-pressed="${ui.filter===id}">${l}<span class="n">${n}</span></button>`;
+function rowHTML(c){
+  const lw=lastWork(c.id);
+  const nx=c.next; const od=isOverdue(nx);
+  return `<button type="button" class="row" data-open="${c.id}" aria-current="${ui.selected===c.id}">
+    <div><div class="co">${esc(c.company)}</div><div class="who">${esc(c.name)} · <span class="muted">${esc(c.title||"No title")}</span></div></div>
+    <div class="right">${c.assignedTo?`<span class="pill ${c.assignedTo===ui.me?"teal":""}">${esc(c.assignedTo===ui.me?"Yours":sellerName(c.assignedTo))}</span>`:`<span class="pill">Unclaimed</span>`}
+      ${emailPending(c)?`<span class="pill warn">Email pending</span>`:""}</div>
+    <div class="meta"><span>Territory: <b>${esc(c.territory||"—")}</b></span>
+      <span>Last activity: <b>${lw?esc(outcomeLabel(lw))+" · "+esc(fmtShort(lw.date))+" "+esc(fmtTime(lw.ts)):"None"}</b></span>
+      <span>Next step: <b style="${od?"color:var(--err)":""}">${esc(nextLabel(nx))}${od?L(" (overdue)"," (vencido)"):""}</b></span></div>
+  </button>`;
+}
+
+/* ---------- CONTACT CARD ---------- */
+function fichaHTML(){
+  const c=ui.selected&&db.contacts[ui.selected];
+  if(!c) return `<div class="ficha-placeholder"><p><strong>Pick a contact</strong></p><p class="small">Take a contact from the list to call and log the activity.</p></div>`;
+  const mine=c.assignedTo===ui.me, other=c.assignedTo&&!mine;
+  const emailTo=(c.next&&c.next.emailTo)||c.email;
+  const draft=ui.drafts[c.id];
+  const hist=contactActs(c.id);
+  return `
+  <div class="f-head">
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+      <div><h2 id="fTitle" tabindex="-1" style="margin:0">${esc(c.company)}</h2>
+        <p style="margin:2px 0 0">${esc(c.name)} · <span class="muted">${esc(c.title||"No title")}</span></p>
+        <p class="small muted" style="margin:2px 0 0">${esc(c.territory||"No territory")} · ${L("Source","Fuente")}: ${esc(c.source||"—")} ${c.demo?'· <span class="pill demo">TEST DATA</span>':""}</p></div>
+      <button type="button" class="btn btn-ghost btn-sm close" data-close aria-label="Close contact card">✕</button>
+    </div>
+    <div class="f-actions">
+      ${mine?`<button type="button" class="btn btn-secondary" data-release="${c.id}">Yours · Release</button>`:
+        other?`<button type="button" class="btn btn-secondary" aria-disabled="true" disabled>${L("Taken by","Tomado por")} ${esc(sellerName(c.assignedTo))}</button>`:
+        `<button type="button" class="btn btn-primary" data-claim="${c.id}">Take contact</button>`}
+      ${callBtn(c,mine)}
+      ${emailTo?`<a class="btn btn-secondary full" href="${mailto(c,emailTo)}" data-draft="${c.id}" ${mine?"":'aria-disabled="true" tabindex="-1"'}>Open email draft</a>`:
+        `<button type="button" class="btn btn-secondary full" disabled>No email on file</button>`}
+    </div>
+    ${other?`<p class="note warn small" style="margin:8px 0 0">${esc(sellerName(c.assignedTo))} ${L("has this contact. You can see the history but not log activity.","tiene este contacto. Puedes ver el historial, pero no registrar gestiones.")}</p>`:""}
+    ${!c.assignedTo?`<p class="small muted" style="margin:8px 0 0">Take it first so nobody else calls at the same time.</p>`:""}
+  </div>
+  <div class="f-body">
+    ${ui.saved&&ui.saved.id===c.id?savedHTML():""}
+    ${ui.err?`<div class="note err-box" role="alert"><strong>${L("Not saved.","No se guardó.")}</strong> ${esc(ui.err)} ${L("Your entries are still here; try again.","Tus datos siguen aquí; inténtalo de nuevo.")}</div>`:""}
+    <div class="phones">
+      ${phoneLine(L("Direct phone","Teléfono directo"),c.phoneDirect,"direct",mine)}
+      ${phoneLine(L("Main line","Línea general"),c.phoneMain,"main",mine)}
+      <p class="small muted" style="margin:0">${L("If the Call or Email buttons don't open on this device, use the number or address shown.","Si los botones de llamar o correo no abren en este equipo, usa el número o la dirección que se muestra.")}</p>
+      <div class="phone-line"><span><span class="lbl">Email</span><br><span class="num" style="font-weight:600">${esc(c.email||"—")}</span>${c.next&&c.next.emailTo&&c.next.emailTo!==c.email?`<br><span class="small">Front desk gave: <b>${esc(c.next.emailTo)}</b></span>`:""}</span></div>
+    </div>
+    ${mine && emailPending(c) ? emailConfirmHTML(c,emailTo):""}
+    ${mine ? (ui.mode==="log"||draft ? logFormHTML(c) : `<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-primary" data-log="${c.id}">Log a call</button><button type="button" class="btn btn-secondary btn-sm" data-replied="${c.id}">Replied by email</button></div>`) : ""}
+    <div class="sec"><h3>Next step</h3><p style="margin:0" class="${isOverdue(c.next)?"err":""}">${esc(nextLabel(c.next))}${c.next&&c.next.note?` — ${esc(tx(c.next.note))}`:""}</p></div>
+    <div class="sec"><h3>History</h3>${hist.length?`<ol class="tl">${hist.slice().reverse().map(a=>`<li class="${a.channel}"><div class="t">${esc(fmtShort(a.date))} ${esc(fmtTime(a.ts))} · ${esc(sellerName(a.seller))} · ${esc(channelLabel(a))}</div><div><strong>${esc(outcomeLabel(a))}</strong>${a.emailTo?` → ${esc(a.emailTo)}`:""}${a.referral?` → ${esc(a.referral.name)}${a.referral.title?" ("+esc(a.referral.title)+")":""}${a.referral.phone?" · "+esc(a.referral.phone):""}${a.referral.email?" · "+esc(a.referral.email):""}`:""}</div>${a.note?`<div class="muted">${esc(tx(a.note))}</div>`:""}</li>`).join("")}</ol>`:`<p class="muted small">No activity yet.</p>`}</div>
+  </div>`;
+}
+function callBtn(c,mine){
+  const n=c.phoneDirect||c.phoneMain; const line=c.phoneDirect?"direct":"main";
+  if(!n) return `<button type="button" class="btn btn-call" disabled>No phone</button>`;
+  return `<a class="btn btn-call" href="${telHref(n)}" data-calling="${c.id}" data-line="${line}" ${mine?"":'aria-disabled="true" tabindex="-1"'}>${c.phoneDirect?L("Call direct","Llamar directo"):L("Call main line","Llamar línea general")}</a>`;
+}
+function phoneLine(lbl,num,line,mine){
+  return `<div class="phone-line"><span><span class="lbl">${lbl}</span><br><span class="num">${esc(num||"Not available")}</span></span>${num?`<a class="btn btn-secondary btn-sm" href="${telHref(num)}" data-calling="${ui.selected}" data-line="${line}" ${mine?"":'aria-disabled="true" tabindex="-1"'} aria-label="${L("Call","Llamar a")} ${lbl.toLowerCase()} ${esc(num)}">${L("Call","Llamar")}</a>`:""}</div>`;
+}
+function mailto(c,to){
+  const me=sellerName(ui.me).replace(" (demo)","");
+  const first=(c.name||"").split(" ")[0];
+  const subj=`Plastics supply — ${c.company.replace(" (DEMO)","")}`;
+  const body=`Hi ${first},\n\nThis is ${me}. We supply plastic sheet, rod, tube and cut-to-size parts locally.\n\nWould it be useful to have a quick call about what ${c.company.replace(" (DEMO)","")} is buying in plastics today?\n\nThank you,\n${me}`;
+  return `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+}
+function emailConfirmHTML(c,to){
+  const ed=ui.emailDrafts[c.id]||(ui.emailDrafts[c.id]={opened:false,nextType:"followup",nextDue:addDays(today(),2)});
+  return `<div class="note warn" style="display:block">
+    <p style="margin:0 0 8px"><strong>${L("Email pending","Correo pendiente")}</strong> ${L("to","a")} <b>${esc(to||L("(no address)","(sin dirección)"))}</b>. ${ed.opened?L("You opened the draft. ","Abriste el borrador. "):L("Open the draft, review it and send it from your email. ","Abre el borrador, revísalo y envíalo desde tu correo. ")}${L("Confirm only after you have sent it.","Confirma solo cuando lo hayas enviado.")}</p>
+    <div class="grid2"><div class="field"><label for="eNextType">After the email</label><select id="eNextType" data-ed="nextType">${["followup","call","none"].map(k=>`<option value="${k}" ${ed.nextType===k?"selected":""}>${NEXT[k]}</option>`).join("")}</select></div>
+    <div class="field" ${ed.nextType==="none"?"hidden":""}><label for="eNextDue">Date</label><input type="date" id="eNextDue" data-ed="nextDue" value="${esc(ed.nextDue)}" min="${today()}"></div></div>
+    <button type="button" class="btn btn-primary" data-sent="${c.id}">Yes, I sent it</button>
+  </div>`;
+}
+function savedHTML(){
+  return `<div class="saved" role="status"><h3>✓ ${esc(ui.saved.title)}</h3><p style="margin:0 0 10px">${esc(ui.saved.text)}</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-primary" data-nextc>Next contact →</button><button type="button" class="btn btn-ghost btn-sm" data-dismiss>Stay here</button></div></div>`;
+}
+function logFormHTML(c){
+  const d=ui.drafts[c.id]||(ui.drafts[c.id]={outcome:"",line:c.phoneDirect?"direct":"main",emailTo:c.email||"",ref:{name:"",title:"",phone:"",email:""},nextType:"",nextDue:"",note:""});
+  const o=d.outcome, st=o?(o==="not_qualified"?3:2):1;
+  const E=ui.fieldErr||{};
+  return `<form class="sec" id="logForm" novalidate>
+    <h3>Log a call</h3>
+    <div class="steps" aria-hidden="true"><span class="on">1 · Outcome</span><span class="${st>=2?"on":""}">2 · Details</span><span class="${st>=2?"on":""}">3 · Next step</span></div>
+    <fieldset style="border:0;padding:0;margin:0 0 12px"><legend class="label">Which line did you call?</legend>
+      <div class="tiles" style="grid-template-columns:1fr 1fr">
+        ${[["direct","Direct",c.phoneDirect],["main","Main line",c.phoneMain]].map(([v,l,n])=>`<label class="tile"><input type="radio" name="line" value="${v}" ${d.line===v?"checked":""} ${n?"":"disabled"}><span class="mark"></span><span>${l}<small>${esc(n||"Not available")}</small></span></label>`).join("")}
+      </div></fieldset>
+    <fieldset style="border:0;padding:0;margin:0 0 12px"><legend class="label">Outcome</legend>
+      <div class="tiles" id="outcomes">${Object.entries(OUTCOMES).map(([k,v])=>`<label class="tile"><input type="radio" name="outcome" value="${k}" ${o===k?"checked":""}><span class="mark"></span><span>${v.label}</span></label>`).join("")}</div>
+      <p class="err" id="err-outcome" role="alert">${esc(E.outcome||"")}</p></fieldset>
+    ${o==="reception_email"?`<div class="field"><label for="emailTo">Email the front desk gave</label><input type="email" id="emailTo" data-d="emailTo" value="${esc(d.emailTo)}" aria-invalid="${!!E.emailTo}" aria-describedby="err-emailTo" placeholder="name@company.com"><p class="err" id="err-emailTo">${esc(E.emailTo||"")}</p><p class="small muted" style="margin:4px 0 0">Next step: <strong>Send email</strong> (today). Does not count as a contact reached.</p></div>`:""}
+    ${o==="referred"?`<fieldset style="border:0;padding:0;margin:0 0 6px"><legend class="label">Referred person</legend>
+      <div class="grid2">
+        <div class="field"><label for="refName">Name</label><input type="text" id="refName" data-d="ref.name" value="${esc(d.ref.name)}" aria-invalid="${!!E.refName}" aria-describedby="err-refName"><p class="err" id="err-refName">${esc(E.refName||"")}</p></div>
+        <div class="field"><label for="refTitle">Title<span class="opt">(if given)</span></label><input type="text" id="refTitle" data-d="ref.title" value="${esc(d.ref.title)}"></div>
+        <div class="field"><label for="refPhone">Phone<span class="opt">(if given)</span></label><input type="tel" id="refPhone" data-d="ref.phone" value="${esc(d.ref.phone)}"></div>
+        <div class="field"><label for="refEmail">Email<span class="opt">(if given)</span></label><input type="email" id="refEmail" data-d="ref.email" value="${esc(d.ref.email)}" aria-invalid="${!!E.refEmail}" aria-describedby="err-refEmail"><p class="err" id="err-refEmail">${esc(E.refEmail||"")}</p></div>
+      </div></fieldset>`:""}
+    ${o && o!=="reception_email" && o!=="not_qualified" ? `<div class="grid2">
+      <div class="field"><label for="nextType">Next step</label><select id="nextType" data-d="nextType">${["call","email","followup","none"].map(k=>`<option value="${k}" ${d.nextType===k?"selected":""}>${NEXT[k]}</option>`).join("")}</select></div>
+      <div class="field" ${d.nextType==="none"?"hidden":""}><label for="nextDue">Date</label><input type="date" id="nextDue" data-d="nextDue" value="${esc(d.nextDue)}" min="${today()}" aria-invalid="${!!E.nextDue}" aria-describedby="err-nextDue"><p class="err" id="err-nextDue">${esc(E.nextDue||"")}</p></div></div>`:""}
+    ${o==="not_qualified"?`<p class="small muted">It will be closed with no next step.</p>`:""}
+    ${o?`<div class="field"><label for="note">Note<span class="opt">(optional)</span></label><textarea id="note" data-d="note" placeholder="What they buy, who to ask for, best time…">${esc(d.note)}</textarea></div>`:""}
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="submit" class="btn btn-primary" id="saveLog">Save activity</button>
+      <button type="button" class="btn btn-ghost" data-cancel>Cancel</button>
+    </div>
+  </form>`;
+}
+
+/* ---------- Today / contact card interaction ---------- */
+function openContact(id, focus=true){
+  ui.selected=id; ui.mode=ui.drafts[id]?"log":null; ui.err=null; ui.fieldErr=null; if(ui.saved&&ui.saved.id!==id) ui.saved=null;
+  render(); if(focus){ const h=$("#fTitle"); if(h) h.focus({preventScroll:matchMedia("(min-width:980px)").matches}); }
+}
+document.addEventListener("click", async e=>{
+  const t=e.target;
+  const f=t.closest("[data-filter]"); if(f){ ui.filter=f.dataset.filter; render(); $(`[data-filter="${ui.filter}"]`).focus(); return; }
+  const o=t.closest("[data-open]"); if(o){ openContact(o.dataset.open); return; }
+  if(t.closest("[data-close]")){ const id=ui.selected; ui.selected=null; ui.saved=null; render(); const r=$(`[data-open="${id}"]`); if(r) r.focus(); return; }
+  const cl=t.closest("[data-claim]"); if(cl){ await act(()=>Store.claim(cl.dataset.claim,ui.me),"Contact taken. It's yours now."); return; }
+  const rl=t.closest("[data-release]"); if(rl){ if(ui.drafts[rl.dataset.release]&&!confirmClick(rl,"You have an unsaved call. Release anyway?")) return; delete ui.drafts[rl.dataset.release]; await act(()=>Store.release(rl.dataset.release,ui.me),"Contact released."); return; }
+  const ca=t.closest("[data-calling]"); if(ca){ if(ca.getAttribute("aria-disabled")==="true"){ e.preventDefault(); return; }
+    const c=db.contacts[ca.dataset.calling]; const d=ui.drafts[c.id]||(ui.drafts[c.id]={outcome:"",line:ca.dataset.line,emailTo:c.email||"",ref:{name:"",title:"",phone:"",email:""},nextType:"",nextDue:"",note:""});
+    d.line=ca.dataset.line; ui.mode="log"; ui.saved=null; setTimeout(()=>{ render(); const r=$('#outcomes input'); if(r) r.focus(); },50); return; } // the tel: link still opens the dialer
+  const dr=t.closest("[data-draft]"); if(dr){ if(dr.getAttribute("aria-disabled")==="true"){ e.preventDefault(); toast("Take the contact first."); return; }
+    const c=db.contacts[dr.dataset.draft];
+    if(!emailPending(c)){ // draft opened without a front-desk request: mark email pending
+      e.preventDefault(); const href=dr.href;
+      try{ await Store.logActivity({id:uid(),ts:Date.now(),date:today(),contactId:c.id,seller:ui.me,channel:"draft",outcome:"draft"},{next:{type:"email",due:today(),emailTo:c.email,note:"Draft opened"}}); }catch(err){ toast(err.message); return; }
+      location.href=href;
+    }
+    (ui.emailDrafts[c.id]||(ui.emailDrafts[c.id]={nextType:"followup",nextDue:addDays(today(),2)})).opened=true;
+    setTimeout(render,50); return; }
+  if(t.closest("[data-log]")){ ui.mode="log"; ui.saved=null; render(); const r=$('#outcomes input'); if(r) r.focus(); return; }
+  if(t.closest("[data-cancel]")){ delete ui.drafts[ui.selected]; ui.mode=null; ui.err=null; ui.fieldErr=null; render(); return; }
+  const sent=t.closest("[data-sent]"); if(sent){ await confirmSent(sent.dataset.sent); return; }
+  const rep=t.closest("[data-replied]"); if(rep){ await logReply(rep.dataset.replied); return; }
+  if(t.closest("[data-nextc]")){ nextContact(); return; }
+  if(t.closest("[data-dismiss]")){ ui.saved=null; render(); return; }
+});
+async function act(fn,okMsg){ try{ await fn(); ui.err=null; toast(okMsg); }catch(err){ db=Store.read()||db; ui.err=err.code==="taken"?null:err.message; toast(err.message); } render(); }
+
+document.addEventListener("change",e=>{
+  const el=e.target; const d=ui.drafts[ui.selected];
+  if(el.name==="outcome"&&d){ d.outcome=el.value; const [nt,days]=OUTCOMES[el.value].next; d.nextType=nt; d.nextDue=addDays(today(),days); ui.fieldErr=null; render(); const r=$(`input[name=outcome][value="${el.value}"]`); if(r) r.focus(); return; }
+  if(el.name==="line"&&d){ d.line=el.value; return; }
+  if(el.dataset.d&&d){ setD(d,el.dataset.d,el.value); if(el.id==="nextType"){ render(); $("#nextType").focus(); } return; }
+  if(el.dataset.ed){ const ed=ui.emailDrafts[ui.selected]; ed[el.dataset.ed]=el.value; if(el.dataset.ed==="nextType"){ render(); $("#eNextType").focus(); } return; }
+});
+document.addEventListener("input",e=>{ const el=e.target, d=ui.drafts[ui.selected]; if(el.dataset.d&&d){ setD(d,el.dataset.d,el.value); if(el.getAttribute("aria-invalid")==="true"){ el.setAttribute("aria-invalid","false"); const er=document.getElementById("err-"+el.id); if(er) er.textContent=""; } } if(el.dataset.ed){ ui.emailDrafts[ui.selected][el.dataset.ed]=el.value; } });
+function setD(d,path,v){ const k=path.split("."); if(k.length===2) d[k[0]][k[1]]=v; else d[path]=v; }
+
+document.addEventListener("submit", async e=>{
+  if(e.target.id!=="logForm") return; e.preventDefault();
+  const c=db.contacts[ui.selected], d=ui.drafts[c.id], E={};
+  if(!d.outcome) E.outcome="Choose an outcome.";
+  if(d.outcome==="reception_email" && !EMAIL_RE.test(d.emailTo.trim())) E.emailTo="Enter the email they gave you (name@company.com).";
+  if(d.outcome==="referred"){ if(!d.ref.name.trim()) E.refName="Enter at least the name."; if(d.ref.email.trim()&&!EMAIL_RE.test(d.ref.email.trim())) E.refEmail="Invalid email."; }
+  if(d.outcome && !["reception_email","not_qualified"].includes(d.outcome) && d.nextType!=="none" && (!d.nextDue || d.nextDue<today())) E.nextDue="Choose today or a later date.";
+  if(Object.keys(E).length){ ui.fieldErr=E; render(); const first=$('#logForm [aria-invalid="true"]')||$('#outcomes input'); if(first) first.focus(); return; }
+  ui.fieldErr=null;
+  let next;
+  if(d.outcome==="reception_email") next={type:"email",due:today(),emailTo:d.emailTo.trim(),note:"Front desk asked for email"};
+  else if(d.outcome==="not_qualified") next={type:"none",due:today()};
+  else next={type:d.nextType,due:d.nextType==="none"?today():d.nextDue,note:d.outcome==="referred"?L(`Contact ${d.ref.name.trim()}`,`Contactar a ${d.ref.name.trim()}`):"",emailTo:d.nextType==="email"?c.email:undefined};
+  const a={id:uid(),ts:Date.now(),date:today(),contactId:c.id,seller:ui.me,channel:"call",line:d.line,outcome:d.outcome,note:d.note.trim(),next};
+  if(d.outcome==="reception_email") a.emailTo=next.emailTo;
+  if(d.outcome==="referred") a.referral={name:d.ref.name.trim(),title:d.ref.title.trim(),phone:d.ref.phone.trim(),email:d.ref.email.trim()};
+  const patch={next}; if(a.referral) patch.referrals=(c.referrals||[]).concat([a.referral]);
+  const btn=$("#saveLog"); btn.disabled=true; btn.textContent=tx("Saving…");
+  try{
+    await Store.logActivity(a,patch);
+    delete ui.drafts[c.id]; ui.mode=null; ui.err=null;
+    ui.saved={id:c.id,title:L("Call logged","Llamada registrada"),text:`${OUTCOMES[d.outcome].label}. ${L("Next step","Próximo paso")}: ${nextLabel(next)}.`};
+    render(); toast("Call saved"); const s=$(".saved [data-nextc]"); if(s) s.focus();
+  }catch(err){ ui.err=err.message; render(); const s=$("#saveLog"); if(s) s.focus(); }
+});
+async function confirmSent(id){
+  const c=db.contacts[id], ed=ui.emailDrafts[id]||{nextType:"followup",nextDue:addDays(today(),2)};
+  if(ed.nextType!=="none" && (!ed.nextDue||ed.nextDue<today())){ toast("Choose today or a later date."); return; }
+  const to=c.next&&c.next.emailTo||c.email;
+  const next={type:ed.nextType,due:ed.nextType==="none"?today():ed.nextDue,note:ed.nextType==="none"?"":"After the email"};
+  try{ await Store.logActivity({id:uid(),ts:Date.now(),date:today(),contactId:id,seller:ui.me,channel:"email",outcome:"sent",emailTo:to,next},{next});
+    delete ui.emailDrafts[id]; ui.err=null; ui.saved={id,title:L("Email confirmed","Correo confirmado"),text:`${L("Sent to","Enviado a")} ${to}. ${L("Next step","Próximo paso")}: ${nextLabel(next)}.`}; render(); toast("Email logged as sent"); const s=$(".saved [data-nextc]"); if(s) s.focus();
+  }catch(err){ ui.err=err.message; render(); }
+}
+async function logReply(id){
+  const next={type:"followup",due:addDays(today(),1),note:"Replied by email"};
+  try{ await Store.logActivity({id:uid(),ts:Date.now(),date:today(),contactId:id,seller:ui.me,channel:"email",outcome:"replied",next},{next});
+    ui.err=null; ui.saved={id,title:L("Reply logged","Respuesta registrada"),text:L("Counts as a contact reached. Next step: follow up tomorrow.","Cuenta como contacto logrado. Próximo paso: dar seguimiento mañana.")}; render(); toast("Reply logged");
+  }catch(err){ ui.err=err.message; render(); }
+}
+function nextContact(){
+  const B=batch(today()), i=B.findIndex(c=>c.id===ui.selected);
+  const order=B.slice(i+1).concat(B.slice(0,Math.max(i,0)));
+  const workedToday=metrics(today()).workedIds;
+  const n=order.find(c=>!c.assignedTo && !workedToday.has(c.id)) || order.find(c=>c.assignedTo===ui.me && isOpen(c.next) && !workedToday.has(c.id)) || order.find(c=>!c.assignedTo);
+  ui.saved=null;
+  if(!n){ ui.selected=null; render(); toast("No unclaimed contacts left in today's batch."); return; }
+  ui.filter="all"; openContact(n.id);
+}
+
+/* ---------- ACTIVITY ---------- */
+function renderActividad(){
+  const sec=$('[data-v="actividad"]'), F=ui.act;
+  const terrs=[...new Set(Object.values(db.contacts).map(c=>c.territory).filter(Boolean))].sort();
+  const m=metrics(F.date);
+  let A=acts().filter(a=>a.date===F.date && a.channel!=="draft");
+  if(F.seller) A=A.filter(a=>a.seller===F.seller);
+  if(F.territory) A=A.filter(a=>(db.contacts[a.contactId]||{}).territory===F.territory);
+  if(F.channel) A=A.filter(a=>a.channel===F.channel);
+  A.sort((a,b)=>b.ts-a.ts);
+  const pe=pendingEmails(), pp=prevPending();
+  sec.innerHTML=`
+  <div class="head-row"><div><span class="eyebrow">Team activity</span><h1>${esc(fmtDay(F.date))}</h1></div></div>
+  <div class="act-filters" role="group" aria-label="Activity filters">
+    <div class="field"><label for="aDate">Date</label><input type="date" id="aDate" value="${F.date}" max="${today()}"></div>
+    <div class="field"><label for="aSeller">Sales rep</label><select id="aSeller"><option value="">All</option>${SELLERS.map(s=>`<option value="${s.id}" ${F.seller===s.id?"selected":""}>${esc(s.name)}</option>`).join("")}</select></div>
+    <div class="field"><label for="aTerr">Branch / territory</label><select id="aTerr"><option value="">All</option>${terrs.map(t=>`<option ${F.territory===t?"selected":""}>${esc(t)}</option>`).join("")}</select></div>
+    <div class="field"><label for="aChan">Channel</label><select id="aChan"><option value="">All</option><option value="call" ${F.channel==="call"?"selected":""}>${L("Call","Llamada")}</option><option value="email" ${F.channel==="email"?"selected":""}>${L("Email","Correo")}</option><option value="claim" ${F.channel==="claim"?"selected":""}>${L("Assignment","Asignación")}</option></select></div>
+  </div>
+  <div class="metrics" aria-label="Day summary">
+    ${metric(m.worked,"Contacts worked","Unique, whole team")}
+    ${metric(m.calls,"Calls logged","Attempts")}
+    ${metric(m.emails,"Emails sent","Confirmed")}
+    ${metric(m.reached,"Contacts reached","Spoke or replied")}
+  </div>
+  <p class="small" style="margin:-4px 0 14px"><span class="pill warn" id="pendingEmails">${L(`${pe.length} email(s) pending`,`${pe.length} correo(s) pendiente(s)`)}</span> <span class="muted">current status, whole team</span></p>
+  <h2>Timeline</h2>
+  ${A.length?`<table class="act"><thead><tr><th>Time</th><th>Sales rep</th><th>Company</th><th>Contact</th><th>Channel</th><th>Outcome</th><th>Next step</th></tr></thead><tbody>
+    ${A.map(a=>{const c=db.contacts[a.contactId]||{};return `<tr><td data-th="Time">${esc(fmtTime(a.ts))}</td><td data-th="Sales rep">${esc(sellerName(a.seller))}</td><td data-th="Company"><button type="button" class="link-btn" data-jump="${esc(a.contactId)}">${esc(c.company)}</button></td><td data-th="Contact">${esc(c.name)}</td><td data-th="Channel">${esc(channelLabel(a))}</td><td data-th="Outcome">${esc(outcomeLabel(a))}${a.emailTo?`<br><span class="small muted">${esc(a.emailTo)}</span>`:""}${a.referral?`<br><span class="small muted">${L("Referred","Referido")}: ${esc(a.referral.name)}</span>`:""}</td><td data-th="Next step">${a.next?esc(nextLabel(a.next)):"—"}</td></tr>`;}).join("")}
+  </tbody></table>`:`<div class="empty">No activity for this date and filters.</div>`}
+  <h2 style="margin-top:28px">Open follow-ups from previous days</h2>
+  <p class="muted small" style="margin-top:-4px">Kept apart from today's batch. Sorted by due date.</p>
+  ${pp.length?`<div class="list">${pp.map(c=>`<button type="button" class="row" data-jump="${c.id}"><div><div class="co">${esc(c.company)}</div><div class="who">${esc(c.name)}</div></div>
+    <div class="right"><span class="pill ${isOverdue(c.next)?"err":"warn"}">${esc(nextLabel(c.next))}${isOverdue(c.next)?L(" · overdue"," · vencido"):""}</span></div>
+    <div class="meta"><span>Batch: <b>${esc(fmtShort(c.batchDate))}</b></span><span>Owner: <b>${esc(sellerName(c.assignedTo))}</b></span>${c.next.note?`<span>${esc(tx(c.next.note))}</span>`:""}</div></button>`).join("")}</div>`:`<div class="empty">No open follow-ups from previous days.</div>`}`;
+}
+document.addEventListener("change",e=>{
+  const id=e.target.id, v=e.target.value;
+  if(id==="aDate"){ ui.act.date=v||today(); render(); $("#aDate").focus(); }
+  if(id==="aSeller"){ ui.act.seller=v; render(); $("#aSeller").focus(); }
+  if(id==="aTerr"){ ui.act.territory=v; render(); $("#aTerr").focus(); }
+  if(id==="aChan"){ ui.act.channel=v; render(); $("#aChan").focus(); }
+});
+document.addEventListener("click",e=>{ const j=e.target.closest("[data-jump]"); if(!j) return;
+  const c=db.contacts[j.dataset.jump]; ui.selected=c.id; ui.saved=null; ui.mode=ui.drafts[c.id]?"log":null;
+  if(c.batchDate!==today()) { go("hoy"); renderPrevFicha(); } else { ui.filter="all"; go("hoy"); }
+  const h=$("#fTitle"); if(h) h.focus(); });
+/* contact from an earlier batch: the card opens over today's list */
+function renderPrevFicha(){ const f=$("#ficha"); if(f){ f.classList.remove("closed"); f.innerHTML=fichaHTML(); } }
+
+/* ---------- UPLOAD ---------- */
+const HEADER_MAP={company:["empresa","company","compania","compañia","cuenta","account"],name:["nombre","contacto","name","contact","contact name"],title:["cargo","puesto","title","job title","position"],
+  phoneDirect:["telefono","teléfono","phone","telefono directo","teléfono directo","direct phone","direct","movil","móvil","mobile"],phoneMain:["linea general","línea general","main phone","telefono general","teléfono general","conmutador","main"],
+  email:["correo","email","e-mail","correo electronico","correo electrónico"],territory:["sucursal","territorio","branch","territory","sucursal o territorio","sucursal/territorio"],source:["fuente","source","origen"]};
+function parseCSV(text){
+  const first=text.split(/\r?\n/)[0]||""; const delim=[",",";","\t"].sort((a,b)=>first.split(b).length-first.split(a).length)[0];
+  const rows=[]; let row=[], cur="", q=false;
+  for(let i=0;i<text.length;i++){ const ch=text[i];
+    if(q){ if(ch==='"'){ if(text[i+1]==='"'){cur+='"';i++;} else q=false; } else cur+=ch; }
+    else if(ch==='"') q=true; else if(ch===delim){ row.push(cur); cur=""; }
+    else if(ch==="\n"||ch==="\r"){ if(ch==="\r"&&text[i+1]==="\n") i++; row.push(cur); rows.push(row); row=[]; cur=""; }
+    else cur+=ch; }
+  if(cur!==""||row.length){ row.push(cur); rows.push(row); }
+  return rows.filter(r=>r.some(c=>c.trim()));
+}
+function csvToStaging(text){
+  const rows=parseCSV(text); if(!rows.length) return {error:"The file is empty."};
+  const head=rows[0].map(h=>norm(h).replace(/\s+/g," "));
+  const map={}; for(const f in HEADER_MAP){ const i=head.findIndex(h=>HEADER_MAP[f].map(norm).includes(h)); if(i>-1) map[f]=i; }
+  if(map.company===undefined||map.name===undefined) return {error:"Couldn't find the company and name columns. Use headers like: company, name, title, phone, main phone, email, branch, source."};
+  const missingCols=["title","phoneDirect","email","territory","source"].filter(f=>map[f]===undefined);
+  const out=rows.slice(1).map(r=>{ const o={_k:uid(),include:null}; FIELDS.forEach(f=>o[f]=map[f]!==undefined?(r[map[f]]||"").trim():""); return o; });
+  return {rows:out,missingCols};
+}
+function validateStaging(){
+  const existing=Object.values(db.contacts);
+  const seenE={}, seenN={};
+  ui.staging.forEach(r=>{
+    r.flags=[]; r.invalid=false; r.dupOf=null;
+    if(!r.company.trim()){ r.flags.push(["err","Missing company"]); r.invalid=true; }
+    if(!r.name.trim()){ r.flags.push(["err","Missing name"]); r.invalid=true; }
+    if(!r.phoneDirect.trim()&&!r.phoneMain.trim()&&!r.email.trim()){ r.flags.push(["err","No phone or email"]); r.invalid=true; }
+    if(r.email.trim()&&!EMAIL_RE.test(r.email.trim())){ r.flags.push(["err","Invalid email"]); r.invalid=true; }
+    [r.phoneDirect,r.phoneMain].forEach(p=>{ if(p.trim()&&digits(p).length<10){ r.flags.push(["err","Incomplete phone"]); r.invalid=true; } });
+    if(!r.phoneDirect.trim()&&r.phoneMain.trim()) r.flags.push(["warn","Main line only"]);
+    if(!r.title.trim()) r.flags.push(["warn","No title"]);
+    if(!r.territory.trim()) r.flags.push(["warn","No branch/territory"]);
+    const ek=norm(r.email), nk=norm(r.company)+"|"+norm(r.name);
+    const ex=existing.find(c=>(ek&&norm(c.email)===ek)||(norm(c.company)+"|"+norm(c.name))===nk);
+    if(ex) r.dupOf=L(`Already exists (batch ${fmtShort(ex.batchDate)}${ek&&norm(ex.email)===ek?", same email":", same company and contact"})`,`Ya existe (lote ${fmtShort(ex.batchDate)}${ek&&norm(ex.email)===ek?", mismo correo":", misma empresa y contacto"})`);
+    else if(ek&&seenE[ek]) r.dupOf=L(`Duplicate of row ${seenE[ek]} (same email)`,`Duplicado de la fila ${seenE[ek]} (mismo correo)`);
+    else if(r.company.trim()&&r.name.trim()&&seenN[nk]) r.dupOf=L(`Duplicate of row ${seenN[nk]} (same company and contact)`,`Duplicado de la fila ${seenN[nk]} (misma empresa y contacto)`);
+    const idx=ui.staging.indexOf(r)+1; if(ek&&!seenE[ek]) seenE[ek]=idx; if(!seenN[nk]) seenN[nk]=idx;
+    if(r.include===null) r.include=!r.dupOf; // duplicates: excluded unless ticked
+    if(r.invalid) r.effective=false; else r.effective=r.include;
+  });
+}
+function renderCarga(){
+  const sec=$('[data-v="carga"]'); validateStaging();
+  const existingN=(db.batches[ui.loadDate]||[]).length;
+  const toSave=ui.staging.filter(r=>r.effective).length, invalid=ui.staging.filter(r=>r.invalid).length, dups=ui.staging.filter(r=>r.dupOf).length;
+  const total=existingN+toSave;
+  const A=ui.addErr||{};
+  sec.innerHTML=`
+  <div class="head-row"><div><span class="eyebrow">Daily upload</span><h1>Upload the batch</h1><p class="muted" style="margin:0">Goal: ${GOAL} contacts per day. Review the preview before saving.</p></div>
+    <div class="field" style="margin:0;min-width:200px"><label for="loadDate">Batch date</label><input type="date" id="loadDate" value="${ui.loadDate}" min="${today()}"></div></div>
+  <div class="carga">
+    <div class="panel">
+      <h2>Import CSV</h2>
+      <p class="small muted">Columns: company, name, title, phone, main phone (optional), email, branch, source. Comma, semicolon or tab separated. Spanish headers also work.</p>
+      <div class="field"><label for="csvFile">CSV file</label><input type="file" id="csvFile" accept=".csv,text/csv,.txt"></div>
+      <details><summary class="small" style="cursor:pointer;font-weight:700">Or paste the contents</summary>
+        <textarea id="csvText" style="margin-top:8px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem;min-height:120px" placeholder="company,name,title,phone,email,branch,source"></textarea>
+        <button type="button" class="btn btn-secondary btn-sm" id="csvPaste" style="margin-top:8px">Read pasted text</button></details>
+      <p style="margin:10px 0 0"><button type="button" class="link-btn" id="csvSample">Use sample CSV (fictitious)</button></p>
+      <p class="err" id="csvErr" role="alert">${esc(ui.csvErr||"")}</p>
+      ${ui.csvWarn?`<p class="note warn small">${esc(ui.csvWarn)}</p>`:""}
+      <form id="addOne" class="sec" novalidate>
+        <h2>Add one</h2>
+        ${[["company","Company",1],["name","Name",1],["title","Title",0],["phoneDirect","Direct phone",0],["phoneMain","Main line",0],["email","Email",0],["territory","Branch or territory",0],["source","Source",0]].map(([f,l,req])=>`
+          <div class="field"><label for="ad-${f}">${l}${req?"":'<span class="opt">(optional)</span>'}</label><input type="${f==="email"?"email":f.startsWith("phone")?"tel":"text"}" id="ad-${f}" name="${f}" aria-invalid="${!!A[f]}" aria-describedby="err-ad-${f}"><p class="err" id="err-ad-${f}">${esc(A[f]||"")}</p></div>`).join("")}
+        <p class="small muted">Needs at least one phone or email.</p>
+        <button type="submit" class="btn btn-secondary">Add to preview</button>
+      </form>
+    </div>
+    <div>
+      <div class="panel" style="margin-bottom:12px">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center">
+          <div><h2 style="margin:0">Preview</h2>
+            <p class="small muted" style="margin:2px 0 0">${ui.staging.length} ${L("row(s)","fila(s)")} · <strong>${toSave}</strong> ${L("will be saved","se guardarán")}${invalid?` · <span style="color:var(--err)">${invalid} ${L("need fixing","con datos por corregir")}</span>`:""}${dups?` · ${dups} ${L("duplicate(s)","duplicado(s)")}`:""}</p></div>
+          <div style="text-align:right"><span class="pill ${total>=GOAL?"ok":"warn"}">${existingN?`${existingN} ${L("already in batch","ya en el lote")} + `:""}${toSave} = ${total} ${L("of","de")} ${GOAL}${total<GOAL?` · ${L(`${GOAL-total} short`,`faltan ${GOAL-total}`)}`:""}</span></div>
+        </div>
+        ${total>GOAL?`<p class="note info small">${L(`That's more than ${GOAL}. You can save them; the daily goal is still ${GOAL}.`,`Son más de ${GOAL}. Puedes guardarlos; la meta diaria sigue siendo ${GOAL}.`)}</p>`:""}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+          <button type="button" class="btn btn-primary" id="saveBatch" ${toSave?"":"disabled"}>${L(`Save ${toSave} contact(s) to the batch`,`Guardar ${toSave} contacto(s) en el lote`)}</button>
+          ${ui.staging.length?`<button type="button" class="btn btn-ghost" id="clearStaging">Discard preview</button>`:""}
+        </div>
+        <p class="err" id="batchErr" role="alert">${esc(ui.batchErr||"")}</p>
+      </div>
+      ${ui.staging.length?`<div class="preview panel" style="padding:0"><table class="pv"><thead><tr><th>Include</th><th>#</th><th>Company</th><th>Name</th><th>Title</th><th>Direct phone</th><th>Main line</th><th>Email</th><th>Branch / territory</th><th>Source</th><th>Check</th><th></th></tr></thead><tbody>
+        ${ui.staging.map((r,i)=>`<tr class="${r.invalid?"bad":r.dupOf?"dup":""} ${r.effective?"":"off"}">
+          <td><input type="checkbox" data-inc="${r._k}" ${r.effective?"checked":""} ${r.invalid?"disabled":""} aria-label="${L("Include row","Incluir fila")} ${i+1}"></td><td>${i+1}</td>
+          ${FIELDS.map(f=>`<td><input type="text" data-cell="${r._k}" data-f="${f}" value="${esc(r[f])}" aria-label="${f} ${L("row","fila")} ${i+1}"></td>`).join("")}
+          <td><div class="flags">${r.dupOf?`<span class="pill warn">${esc(r.dupOf)}</span>`:""}${r.flags.map(([k,t])=>`<span class="pill ${k==="err"?"err":""}">${esc(t)}</span>`).join("")}${!r.dupOf&&!r.flags.length?`<span class="pill ok">OK</span>`:""}</div></td>
+          <td><button type="button" class="btn btn-ghost btn-sm" data-rmrow="${r._k}" aria-label="${L("Remove row","Quitar fila")} ${i+1}">${L("Remove","Quitar")}</button></td></tr>`).join("")}
+      </tbody></table></div>`:`<div class="empty">Import a CSV or add contacts to see the preview.</div>`}
+      ${ui.lastSaved?`<div class="note ok" role="status">✓ ${L(`Batch saved: ${ui.lastSaved.n} contact(s) for ${esc(fmtShort(ui.lastSaved.date))}.`,`Lote guardado: ${ui.lastSaved.n} contacto(s) para ${esc(fmtShort(ui.lastSaved.date))}.`)} <button type="button" class="link-btn" data-view="hoy">Go to Today</button></div>`:""}
+    </div>
+  </div>`;
+}
+function loadCSVText(text){ ui.csvErr=""; ui.csvWarn=""; ui.lastSaved=null; const r=csvToStaging(text); if(r.error){ ui.csvErr=r.error; render(); return; }
+  ui.staging=ui.staging.concat(r.rows); if(r.missingCols.length) ui.csvWarn=L(`Columns not found: ${r.missingCols.join(", ")}. Those cells stay empty; nothing is made up.`,`Columnas no encontradas: ${r.missingCols.join(", ")}. Esas celdas quedan vacías; no se inventa nada.`); render(); }
+const SAMPLE_CSV = "company,name,title,phone,main phone,email,branch,source\n" +
+  DEMO_ROWS.map(a=>a.map(v=>/[,"]/.test(v)?`"${v.replace(/"/g,'""')}"`:v).join(",")).join("\n") +
+  "\n" + `Bayfront Signs & Displays (DEMO),Marisol Vega,Purchasing Manager,305-555-0101,,mvega@bayfront-demo.example.com,Miami-Dade,Repeated in list`;
+document.addEventListener("change",e=>{
+  if(e.target.id==="csvFile"){ const f=e.target.files[0]; if(!f) return; const rd=new FileReader(); rd.onload=()=>loadCSVText(String(rd.result)); rd.readAsText(f); }
+  if(e.target.id==="loadDate"){ ui.loadDate=e.target.value||today(); render(); }
+  if(e.target.dataset.inc){ const r=ui.staging.find(x=>x._k===e.target.dataset.inc); r.include=e.target.checked; r.userSet=true; render(); }
+  if(e.target.dataset.cell){ const r=ui.staging.find(x=>x._k===e.target.dataset.cell); r[e.target.dataset.f]=e.target.value;
+    ui.staging.forEach(x=>{ if(!x.userSet) x.include=null; }); // re-check duplicates after a fix
+    const k=r._k,f=e.target.dataset.f; render(); const el=$(`[data-cell="${k}"][data-f="${f}"]`); if(el) el.focus(); }
+});
+document.addEventListener("click", async e=>{
+  const t=e.target;
+  if(t.id==="csvSample"){ loadCSVText(SAMPLE_CSV); return; }
+  if(t.id==="csvPaste"){ loadCSVText($("#csvText").value); return; }
+  if(t.id==="clearStaging"){ ui.staging=[]; ui.csvWarn=""; render(); return; }
+  const rm=t.closest("[data-rmrow]"); if(rm){ ui.staging=ui.staging.filter(x=>x._k!==rm.dataset.rmrow); ui.staging.forEach(r=>{ if(!r.userSet) r.include=null; }); render(); return; }
+  if(t.id==="saveBatch"){
+    validateStaging(); const rows=ui.staging.filter(r=>r.effective).map(r=>Object.fromEntries(FIELDS.map(f=>[f,r[f].trim()])));
+    t.disabled=true; t.textContent=tx("Saving…");
+    try{ const n=await Store.saveBatch(ui.loadDate,rows); ui.staging=[]; ui.batchErr=""; ui.csvWarn=""; ui.lastSaved={n,date:ui.loadDate}; toast(L(`Batch saved: ${n} contact(s)`,`Lote guardado: ${n} contacto(s)`)); }
+    catch(err){ ui.batchErr=err.message+L(" The preview is kept."," La vista previa se conserva."); }
+    render(); return;
+  }
+});
+document.addEventListener("submit",e=>{
+  if(e.target.id!=="addOne") return; e.preventDefault();
+  const fd=Object.fromEntries(new FormData(e.target)); const E={};
+  if(!fd.company.trim()) E.company="Enter the company."; if(!fd.name.trim()) E.name="Enter the name.";
+  if(!fd.phoneDirect.trim()&&!fd.phoneMain.trim()&&!fd.email.trim()) E.phoneDirect="Add a phone or an email.";
+  if(fd.email.trim()&&!EMAIL_RE.test(fd.email.trim())) E.email="Invalid email.";
+  ["phoneDirect","phoneMain"].forEach(f=>{ if(fd[f].trim()&&digits(fd[f]).length<10) E[f]="Include the area code (10 digits)."; });
+  ui.addErr=E;
+  if(Object.keys(E).length){ render(); FIELDS.forEach(f=>{ const el=$("#ad-"+f); if(el) el.value=fd[f]; }); $(`#ad-${Object.keys(E)[0]}`).focus(); return; }
+  ui.staging.push(Object.assign({_k:uid(),include:null},Object.fromEntries(FIELDS.map(f=>[f,fd[f].trim()])))); ui.lastSaved=null;
+  render(); toast("Added to preview"); $("#ad-company").focus();
+});
+
+/* ---------- SHARED VERSION ---------- */
+function renderSpec(){
+  $('[data-v="spec"]').innerHTML=`<div class="panel spec" style="max-width:860px">
+  <span class="eyebrow">From demo to company-wide use</span><h1>What the shared version needs</h1>
+  <p class="muted">This demo saves to the browser. For the team to see the same data from different computers and phones, it needs:</p>
+  <h3>1. Access</h3><ul>
+    <li>An internal link reachable only by authorized staff (not indexed, behind sign-in).</li>
+    <li>Sign-in with the company account (SSO). The sales rep comes from the sign-in token, not from a picker as in this demo.</li>
+    <li>Roles: <b>manager</b> (uploads batches, reassigns) and <b>sales rep</b> (takes contacts, logs activity).</li></ul>
+  <h3>2. Shared database</h3><ul>
+    <li><code>contacts</code> (id, batch, company, name, title, direct phone, main line, email, territory, source, assigned_to, assigned_at, next_step, due, version).</li>
+    <li><code>batches</code> (date, uploaded_by, uploaded_at).</li>
+    <li><code>activities</code> — append-only, never edited (id, contact, rep, channel, line, outcome, note, email, referral, next_step, server time).</li></ul>
+  <h3>3. Server rules</h3><ul>
+    <li><b>Who did each activity:</b> the server sets the user and the time; the browser cannot choose them.</li>
+    <li><b>Two reps take the same contact:</b> one atomic operation, e.g. <code>UPDATE contacts SET assigned_to = :me WHERE id = :id AND assigned_to IS NULL</code>. If no row is updated, respond <code>409</code> with who has it; the card shows "Taken by …".</li>
+    <li>Logging activity requires the contact to be yours (or the manager role).</li>
+    <li>Duplicates on upload: the same checks as the preview, repeated on the server.</li>
+    <li>Refresh: poll for changes every 20–30 s, or use a WebSocket, so the "Today" list stays current.</li></ul>
+  <h3>4. Minimum API</h3><ul>
+    <li><code>GET /api/day/:date</code> batch, contacts, activity and metrics</li>
+    <li><code>POST /api/contacts/:id/claim</code> · <code>POST /api/contacts/:id/release</code></li>
+    <li><code>POST /api/contacts/:id/activities</code> (call, email sent, reply)</li>
+    <li><code>POST /api/batches/:date</code> (validated rows)</li></ul>
+  <h3>5. Data and privacy</h3><ul>
+    <li>No real data, keys or credentials in the HTML. The HTML only knows the API URL.</li>
+    <li>Decide who approves contact sources and how long the data is kept.</li>
+    <li>Out of scope for this prototype: syncing with the CRM/ERP and sending email from the server (here the rep sends from their own email and confirms).</li></ul>
+  </div>`;
+}
+
+/* ---------- demo tools & init ---------- */
+$("#meSel").innerHTML=SELLERS.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join("");
+$("#meSel").value=ui.me;
+$("#meSel").addEventListener("change",e=>{ ui.me=e.target.value; SS.set("lp_me",ui.me); ui.saved=null; ui.err=null; render(); toast(L(`Now working as ${sellerName(ui.me)}`,`Ahora trabajas como ${sellerName(ui.me)}`)); });
+$("#demoFail").addEventListener("change",e=>{ Store.failNext=e.target.checked; });
+$("#demoReset").addEventListener("click",async e=>{ if(!confirmClick(e.currentTarget,"Reset the demo with the 10 fictitious contacts? Activity will be erased.")) return; await Store.reset("seed"); Object.assign(ui,{selected:null,drafts:{},emailDrafts:{},saved:null,err:null,staging:[]}); render(); toast("Demo reset"); });
+$("#demoEmpty").addEventListener("click",async e=>{ if(!confirmClick(e.currentTarget,"Clear all demo data to test the upload?")) return; await Store.reset("empty"); Object.assign(ui,{selected:null,drafts:{},emailDrafts:{},saved:null,err:null,staging:[]}); go("carga"); toast("Data cleared"); });
+window.addEventListener("resize",()=>document.body.classList.toggle("sheet-open", !!ui.selected && matchMedia("(max-width:979px)").matches));
+const HOT=window.claude&&window.claude.hot;
+function boot(saved){
+  if(saved&&saved.ui){ const k=["view","filter","selected","mode","drafts","emailDrafts","staging","loadDate","act"]; k.forEach(x=>{ if(saved.ui[x]!==undefined) ui[x]=saved.ui[x]; }); }
+  Store.load().then(()=>{ $$("[data-v]").forEach(s=>s.hidden=s.dataset.v!==ui.view); $$(".tabs button").forEach(b=>b.dataset.view===ui.view?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current")); setLang(ui.lang); });
+}
+if(HOT&&HOT.snapshot) HOT.snapshot(()=>({ui:{view:ui.view,filter:ui.filter,selected:ui.selected,mode:ui.mode,drafts:ui.drafts,emailDrafts:ui.emailDrafts,staging:ui.staging,loadDate:ui.loadDate,act:ui.act}}));
+if(HOT&&HOT.ready) HOT.ready(boot); else boot((HOT&&HOT.data)||{});
+})();
+</script>
+</body>
+</html>
